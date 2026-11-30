@@ -90,6 +90,68 @@ class GalleryController extends ApiController
 
         return $this->ok(['message' => 'Removed.']);
     }
+    
+    public function destroyEvent(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'event' => ['nullable', 'string', 'max:150'],
+            'event_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $query = GalleryItem::query();
+
+        if (!empty($data['event'])) {
+            $query->where('event', $data['event']);
+        } else {
+            $query->whereNull('event');
+        }
+
+        if (!empty($data['event_date'])) {
+            $query->whereDate('event_date', $data['event_date']);
+        } else {
+            $query->whereNull('event_date');
+        }
+
+        $items = $query->get();
+
+        if ($items->isEmpty()) {
+            return response()->json([
+                'message' => 'No gallery files found for this event.'
+            ], 404);
+        }
+
+        // Delete physical files first. Keep database records if a file
+        // deletion fails, so the operation is not reported as successful.
+        foreach ($items as $item) {
+            $disk = Storage::disk('local');
+
+            if ($disk->exists($item->file_path)) {
+                if (!$disk->delete($item->file_path)) {
+                    return response()->json([
+                        'message' => 'Could not delete all event files. Please try again.'
+                    ], 500);
+                }
+            }
+        }
+
+        $ids = $items->modelKeys();
+
+        GalleryItem::whereKey($ids)->delete();
+
+        $eventName = $data['event'] ?: 'Unassigned event';
+
+        $this->audit->record(
+            $request->user(),
+            'Deleted a Gallery event',
+            $eventName,
+            count($ids).' file(s) deleted'
+        );
+
+        return $this->ok([
+            'message' => 'Event and its files deleted successfully.',
+            'deleted_count' => count($ids),
+        ]);
+    }
 
     /** Opened through the signed link; supports ranges so videos can seek. */
     public function file(GalleryItem $item)
@@ -108,7 +170,7 @@ class GalleryController extends ApiController
         return [
             'id' => $i->id, 'title' => $i->title, 'description' => $i->description, 'event' => $i->event,
             'event_date' => $i->event_date?->toDateString(), 'type' => $i->type, 'file_name' => $i->file_name, 'mime' => $i->mime, 'size' => $i->size,
-            'url' => URL::temporarySignedRoute('gallery.file', now()->addHours(6), ['item' => $i->id]),
+            'url' => URL::temporarySignedRoute('web.gallery.file', now()->addHours(6), ['item' => $i->id]),
             'uploaded_by' => $i->uploader?->name, 'created_at' => $i->created_at,
         ];
     }

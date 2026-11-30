@@ -306,6 +306,8 @@ Route::prefix('web')->name('web.')->group(function () {
             Route::put('gallery/{item}', [Web\GalleryController::class, 'update'])->where('item', '[0-9]+');
         });
         Route::delete('gallery/{item}', [Web\GalleryController::class, 'destroy'])->where('item', '[0-9]+')->middleware('role:super_admin,admin');
+        Route::delete('gallery/events', [Web\GalleryController::class, 'destroyEvent'])
+            ->middleware('role:super_admin,admin');
 
         // Common Floor
         Route::get('common-floor', [Web\CommonFloorController::class, 'index']);
