@@ -18,6 +18,7 @@ class AuditLogResource extends JsonResource
             'action' => $this->action,
             'target' => $this->target,
             'details' => $this->details,
+            'changes' => $this->changes ?? [],
             'created_at' => $this->created_at,
         ];
     }

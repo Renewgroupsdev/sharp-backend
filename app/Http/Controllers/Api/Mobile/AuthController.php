@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\ChangePasswordRequest;
 use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
+use App\Models\User;
 use App\Services\AuthService;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,12 @@ class AuthController extends ApiController
             $this->roleError(),
         );
 
+        return $this->signedIn($request, $user, $token);
+    }
+
+    /** What a successful sign-in returns; the mobile app takes the bearer token from the body. */
+    protected function signedIn(Request $request, User $user, string $token): JsonResponse
+    {
         return $this->ok(['token' => $token, 'user' => new UserResource($user)]);
     }
 

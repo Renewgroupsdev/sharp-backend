@@ -67,7 +67,7 @@ class UserService
 
         DB::transaction(function () use ($actor, $target, $data, $college) {
             app(SpecialistService::class)->remember($data['specialist'] ?? null);
-            $target->update([
+            $changes = $this->audit->track($target, fn () => $target->update([
                 'name' => $data['name'],
                 'username' => $data['username'],
                 'college_id' => $college?->id ?? $data['college_id'] ?? null,
@@ -79,17 +79,38 @@ class UserService
                 'short_description' => $data['short_description'] ?? null,
                 'biography' => $data['biography'] ?? null,
                 'avatar_initials' => Avatar::initials($data['name']),
+            ]), [
+                'batch_id' => fn ($id) => AppModelsBatch::find($id)?->name,
+                'college_id' => fn ($id) => College::find($id)?->name,
             ]);
+            $changes = array_values(array_filter($changes, fn ($c) => $c['field'] !== 'avatar_initials'));
             if (! empty($data['avatar'])) {
                 $target->update(['avatar_url' => AvatarStore::save($target, $data['avatar'])]);
+                $changes[] = ['field' => 'avatar', 'label' => 'Profile picture', 'from' => null, 'to' => 'New picture'];
             } elseif (! empty($data['avatar_remove'])) {
                 AvatarStore::delete($target->avatar_url);
                 $target->update(['avatar_url' => null]);
+                $changes[] = ['field' => 'avatar', 'label' => 'Profile picture', 'from' => 'Picture', 'to' => null];
             }
-            $this->audit->record($actor, 'Updated user '.$target->public_id, $target->public_id);
+            $this->audit->record($actor, 'Updated user '.$target->public_id, $target->public_id, null, $changes);
         });
 
         return $target->refresh();
+    }
+
+    /** Moves the account to another batch (or none); only roles that belong to a batch can be moved. */
+    public function changeBatch(User $actor, User $target, ?int $batchId): User
+    {
+        if (! in_array($target->role, [Role::Student, Role::Mentor, Role::Trainer], true)) {
+            throw ValidationException::withMessages(['batch_id' => 'Only students, mentors and trainers belong to a batch.']);
+        }
+        $from = $target->batch?->name ?? 'All batches';
+        $target->update(['batch_id' => $batchId]);
+        $target->unsetRelation('batch');
+        $to = $target->batch?->name ?? 'All batches';
+        $this->audit->record($actor, 'Moved user '.$target->public_id.' from '.$from.' to '.$to, $target->public_id, null, [['field' => 'batch_id', 'label' => 'Batch', 'from' => $from, 'to' => $to]]);
+
+        return $target;
     }
 
     /** Hard delete. Refused for yourself and for accounts holding attendance records (they would be cascaded away). */

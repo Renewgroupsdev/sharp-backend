@@ -74,7 +74,7 @@ class CollegeService
 
     public function update(User $actor, College $college, array $data): College
     {
-        $college->update([
+        $changes = $this->audit->track($college, fn () => $college->update([
             'name' => $data['name'],
             'code' => $data['code'] ?? $college->code,
             'city' => $data['city'] ?? $college->city,
@@ -88,14 +88,15 @@ class CollegeService
             'status' => CollegeStatus::tryFrom(
                 ucfirst(strtolower(trim((string) ($data['status'] ?? ''))))
             )?->value ?? $college->status,
-        ]);
+        ]));
         $college->refresh();
 
         $this->audit->record(
             $actor,
             'Updated college',
             $college->code,
-            json_encode($college->only(['name', 'code', 'city', 'email', 'mobile', 'principal_name', 'status']))
+            json_encode($college->only(['name', 'code', 'city', 'email', 'mobile', 'principal_name', 'status'])),
+            $changes
         );
 
         return $college;

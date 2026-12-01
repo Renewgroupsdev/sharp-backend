@@ -41,6 +41,15 @@ class UserController extends MobileUserController
         return $this->ok(['users' => UserResource::collection($users), 'count' => $users->count()]);
     }
 
+    /** Moves a student, mentor or trainer to another batch (`batch_id` null = no batch). */
+    public function changeBatch(Request $request, User $user): JsonResponse
+    {
+        $this->authorize('manage', $user);
+        $data = $request->validate(['batch_id' => ['nullable', 'integer', Rule::exists('batches', 'id')]]);
+
+        return $this->ok(['user' => new UserResource($this->users->changeBatch($request->user(), $user, $data['batch_id'] ?? null))]);
+    }
+
     /** A student's courses: those from their batch, those given to them directly, and the live courses they could still be given. */
     public function courses(User $user): JsonResponse
     {

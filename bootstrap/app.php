@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\CookieTokenAuth;
 use App\Http\Middleware\EnsureAccountActive;
 use App\Http\Middleware\EnsureRole;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -23,6 +24,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // API-only app: there is no login page to redirect guests to.
         $middleware->redirectGuestsTo(fn () => null);
+
+        // The web portal's HttpOnly sign-in cookie becomes a bearer token before Sanctum looks for one.
+        $middleware->prepend(CookieTokenAuth::class);
 
         $middleware->alias([
             'role' => EnsureRole::class,

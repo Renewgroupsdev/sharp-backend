@@ -82,6 +82,8 @@ Route::prefix('web')->name('web.')->group(function () {
     // The QR of a student's course: shows the certificate once the course is completed, otherwise how far it is.
     // Gallery files open through a signed, expiring link so <img> and <video> can load them without a token.
     Route::get('gallery/{item}/file', [Web\GalleryController::class, 'file'])->where('item', '[0-9]+')->middleware('signed')->name('gallery.file');
+    // Lesson files open the same way, so course material is not reachable without a link issued to a signed-in user.
+    Route::get('lesson-files/{name}', [Web\LessonFileController::class, 'show'])->where('name', '[A-Za-z0-9]+\.[A-Za-z0-9]+')->middleware('signed')->name('lesson-file');
     Route::get('certificate-scan/{token}', [Web\CertificateController::class, 'scan'])->where('token', '[A-Za-z0-9]{20,40}')->middleware('throttle:60,1');
 
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
@@ -278,6 +280,7 @@ Route::prefix('web')->name('web.')->group(function () {
             Route::post('suspend', [Web\UserController::class, 'suspend']);
             Route::post('activate', [Web\UserController::class, 'activate']);
             Route::post('reset-password', [Web\UserController::class, 'resetPassword']);
+            Route::put('batch', [Web\UserController::class, 'changeBatch']);
             Route::get('courses', [Web\UserController::class, 'courses'])->middleware('role:super_admin,admin,ob');
             Route::post('courses', [Web\UserController::class, 'enroll'])->middleware('role:super_admin,admin,ob');
             Route::post('courses/remove', [Web\UserController::class, 'unenroll'])->middleware('role:super_admin,admin,ob');

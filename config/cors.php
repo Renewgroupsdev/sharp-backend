@@ -35,6 +35,7 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => false,
+    // The portal sends its HttpOnly cookie, so SHARP_CORS_ORIGINS must list the portal's origin(s) - "*" is not allowed with credentials.
+    'supports_credentials' => true,
 
 ];

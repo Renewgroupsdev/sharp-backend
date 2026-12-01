@@ -38,7 +38,7 @@ class BatchService
 
     public function update(User $actor, Batch $batch, array $data): Batch
     {
-        $batch->update($this->fields($data));
+        $changes = $this->audit->track($batch, fn () => $batch->update($this->fields($data)));
         if (array_key_exists('college_ids', $data)) {
             $batch->colleges()->sync($data['college_ids'] ?? []);
         }
@@ -47,7 +47,7 @@ class BatchService
         }
         $batch = $this->fresh($batch);
 
-        $this->audit->record($actor, 'Updated batch', (string) $batch->id, $batch->name);
+        $this->audit->record($actor, 'Updated batch', (string) $batch->id, $batch->name.' · changed '.implode(', ', array_column($changes, 'label') ?: ['links only']), $changes);
 
         return $batch;
     }

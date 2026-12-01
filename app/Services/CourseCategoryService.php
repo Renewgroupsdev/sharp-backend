@@ -32,8 +32,8 @@ class CourseCategoryService
 
     public function update(User $actor, CourseCategory $category, array $data): CourseCategory
     {
-        $category->update($data);
-        $this->audit->record($actor, 'Updated course category', (string) $category->id, $category->name);
+        $changes = $this->audit->track($category, fn () => $category->update($data));
+        $this->audit->record($actor, 'Updated course category', (string) $category->id, $category->name, $changes);
 
         return $category->loadCount(['courses' => fn ($q) => $q->withTrashed()]);
     }

@@ -74,8 +74,9 @@ class CourseService
 
     public function update(User $actor, Course $course, array $data): Course
     {
-        DB::transaction(function () use ($actor, $course, $data) {
-            $course->update($this->fields($data));
+        $fieldChanges = [];
+        DB::transaction(function () use ($actor, $course, $data, &$fieldChanges) {
+            $fieldChanges = $this->audit->track($course, fn () => $course->update($this->fields($data)));
             if (array_key_exists('batch_ids', $data)) {
                 $changes = $course->batches()->sync($data['batch_ids'] ?? []);
                 $this->enrollments->recordChanges($actor, $course->id, $changes['attached'], $changes['detached'], 'course form');
@@ -85,7 +86,7 @@ class CourseService
             }
         });
 
-        $this->audit->record($actor, 'Updated course', $course->code(), $course->title);
+        $this->audit->record($actor, 'Updated course', $course->code(), $course->title.($fieldChanges ? ' · changed '.implode(', ', array_column($fieldChanges, 'label')) : ''), $fieldChanges);
 
         return $this->load($course->refresh());
     }
@@ -165,7 +166,7 @@ class CourseService
                     'name' => $lesson['name'],
                     'duration_minutes' => $lesson['duration_minutes'],
                     'host' => $lesson['host'],
-                    'url' => $lesson['url'] ?? null,
+                    'url' => \App\Support\LessonFileStore::normalize($lesson['url'] ?? null),
                     'content' => $lesson['content'] ?? null,
                     'privacy' => $lesson['privacy'],
                     'description' => $lesson['description'] ?? null,

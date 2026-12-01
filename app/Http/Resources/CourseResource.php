@@ -40,7 +40,7 @@ class CourseResource extends JsonResource
                     'name' => $lesson->name,
                     'duration_minutes' => $lesson->duration_minutes,
                     'host' => $lesson->host,
-                    'url' => $lesson->url,
+                    'url' => \App\Support\LessonFileStore::sign($lesson->url),
                     'content' => $lesson->content,
                     'privacy' => $lesson->privacy,
                     'description' => $lesson->description,
