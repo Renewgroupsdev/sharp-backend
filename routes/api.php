@@ -238,6 +238,11 @@ Route::prefix('web')->name('web.')->group(function () {
         // The signed-in user's own notification inbox.
         // Live updates: every signed-in person reads how to connect; only the Super Admin changes it.
         Route::get('realtime/config', [Web\RealtimeSettingsController::class, 'config']);
+        // Desktop notifications (Web Push) for the signed-in person's own browsers.
+        Route::get('push/key', [Web\PushController::class, 'key']);
+        Route::put('push/enabled', [Web\PushController::class, 'setEnabled'])->middleware('role:super_admin,admin');
+        Route::post('push/subscribe', [Web\PushController::class, 'subscribe']);
+        Route::post('push/unsubscribe', [Web\PushController::class, 'unsubscribe']);
         Route::middleware('role:super_admin')->group(function () {
             Route::get('realtime/settings', [Web\RealtimeSettingsController::class, 'show']);
             Route::put('realtime/settings', [Web\RealtimeSettingsController::class, 'update']);

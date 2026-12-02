@@ -99,26 +99,49 @@ class CommunityMessageService
 
         $shaped = $this->shape($group, $message->refresh()->load(self::AUTHOR));
         $this->realtime->posted($group, $shaped);
-        $this->notifyMentions($author, $group, $body);
+        $mentioned = $this->notifyMentions($author, $group, $body);
         if ($group->isAnnouncement()) {
             $this->notifications->notify('announcement_posted', $this->access->members($group)->where('users.id', '<>', $author->id)->pluck('users.id')->all(), [
                 'group' => $this->title($group), 'author' => $author->name, 'message' => Str::limit($body, 140),
             ], ['url' => '/app/community', 'group_id' => $group->id]);
+        } else {
+            $this->pushToMembers($author, $group, $body, $file?->getClientOriginalName(), $mentioned);
         }
 
         return $shaped;
     }
 
     /** Tells each member named with @ in the message. */
-    private function notifyMentions(User $author, CommunityGroup $group, string $body): void
+    private function notifyMentions(User $author, CommunityGroup $group, string $body): array
     {
         if (! str_contains($body, '@')) {
-            return;
+            return [];
         }
         $hit = $this->access->members($group)->where('users.id', '<>', $author->id)->get(['users.id', 'users.name'])
             ->filter(fn ($u) => stripos($body, '@'.$u->name) !== false)->pluck('id')->all();
         if ($hit) {
             $this->notifications->notify('chat_mention', $hit, ['group' => $this->title($group), 'author' => $author->name, 'message' => Str::limit($body, 140)], ['url' => '/app/community', 'group_id' => $group->id]);
+        }
+
+        return $hit;
+    }
+
+    /**
+     * A desktop notification for everyone else in the chat who allowed them (people already told about an @mention are left out,
+     * they just got one). Failure is swallowed: the message is already saved.
+     *
+     * @param  list<int>  $alreadyTold
+     */
+    private function pushToMembers(User $author, CommunityGroup $group, string $body, ?string $fileName, array $alreadyTold): void
+    {
+        try {
+            $ids = $this->access->members($group)->where('users.id', '<>', $author->id)->whereNotIn('users.id', $alreadyTold)->pluck('users.id')->all();
+            app(PushService::class)->toUsers($ids, [
+                'title' => $this->title($group), 'body' => $author->name.': '.Str::limit($body !== '' ? $body : '📎 '.($fileName ?? 'Attachment'), 140),
+                'url' => '/app/community?chat='.$group->id, 'tag' => 'chat-'.$group->id,
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Chat push failed: '.$e->getMessage());
         }
     }
 

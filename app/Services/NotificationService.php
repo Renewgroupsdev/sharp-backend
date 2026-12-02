@@ -93,6 +93,13 @@ class NotificationService
         }
 
         $this->push($ids, ['type' => $type, 'title' => $title, 'body' => (string) $body, 'url' => (string) ($data['url'] ?? '')]);
+
+        // Also to the browsers that allowed desktop notifications, so it arrives with the tab closed. A chat notice opens that chat.
+        $url = (string) ($data['url'] ?? '');
+        if (isset($data['group_id']) && $url !== '') {
+            $url .= (str_contains($url, '?') ? '&' : '?').'chat='.(int) $data['group_id'];
+        }
+        app(PushService::class)->toUsers($ids, ['title' => $title, 'body' => (string) $body, 'url' => $url, 'tag' => isset($data['group_id']) ? 'chat-'.(int) $data['group_id'] : $type]);
     }
 
     /** @param  list<Role>  $roles */

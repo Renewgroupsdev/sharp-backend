@@ -16,14 +16,14 @@ class RealtimeSetting extends Model
 
     protected $fillable = [
         'provider', 'reverb_key', 'reverb_secret', 'firebase_api_key', 'firebase_project_id', 'firebase_database_url',
-        'firebase_app_id', 'firebase_auth_domain', 'firebase_database_secret', 'updated_by',
+        'firebase_app_id', 'firebase_auth_domain', 'firebase_database_secret', 'updated_by', 'vapid_public_key', 'vapid_private_key', 'push_enabled',
     ];
 
-    protected $hidden = ['reverb_secret', 'firebase_database_secret'];
+    protected $hidden = ['reverb_secret', 'firebase_database_secret', 'vapid_private_key'];
 
     protected function casts(): array
     {
-        return ['reverb_secret' => 'encrypted', 'firebase_database_secret' => 'encrypted'];
+        return ['reverb_secret' => 'encrypted', 'firebase_database_secret' => 'encrypted', 'vapid_private_key' => 'encrypted', 'push_enabled' => 'boolean'];
     }
 
     public static function current(): self
@@ -39,7 +39,12 @@ class RealtimeSetting extends Model
                 return null;
             }
 
-            return Cache::remember('realtime_settings', 60, fn () => static::query()->orderBy('id')->first() ?? false) ?: null;
+            try {
+                return Cache::remember('realtime_settings', 60, fn () => static::query()->orderBy('id')->first() ?? false) ?: null;
+            } catch (Throwable) {
+                // The cache store is unusable on this server: read the row directly rather than lose the setting.
+                return static::query()->orderBy('id')->first();
+            }
         } catch (Throwable) {
             return null;
         }
@@ -48,6 +53,12 @@ class RealtimeSetting extends Model
     public static function forget(): void
     {
         Cache::forget('realtime_settings');
+    }
+
+    /** Whether an admin switched desktop notifications on for everyone. */
+    public static function pushOn(): bool
+    {
+        return (bool) static::cached()?->push_enabled;
     }
 
     public function usesFirebase(): bool
