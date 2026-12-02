@@ -2,9 +2,6 @@
 
 namespace App\Services;
 
-use App\Events\CommunityChatsChanged;
-use App\Events\CommunityMessagePosted;
-use App\Events\CommunityMessageRemoved;
 use App\Http\Resources\CommunityMessageResource;
 use App\Models\CommonFloorMessage;
 use App\Models\CommunityGroup;
@@ -22,12 +19,12 @@ class CommunityRealtime
     public function posted(CommunityGroup $group, array $message): void
     {
         $payload = (new CommunityMessageResource($message))->resolve(request());
-        $this->send(fn () => event(new CommunityMessagePosted($group->id, $payload)));
+        $this->send(fn () => app(RealtimeBus::class)->messagePosted($group->id, $payload));
     }
 
     public function removed(CommunityGroup $group, int $messageId): void
     {
-        $this->send(fn () => event(new CommunityMessageRemoved($group->id, $messageId)));
+        $this->send(fn () => app(RealtimeBus::class)->messageRemoved($group->id, $messageId));
     }
 
     /** @param  iterable<int>  $userIds */
@@ -35,7 +32,7 @@ class CommunityRealtime
     {
         $ids = User::query()->whereIn('id', collect($userIds)->unique()->all())->pluck('public_id')->map(fn ($p) => (string) $p)->all();
         if ($ids) {
-            $this->send(fn () => event(new CommunityChatsChanged($ids, $group?->id)));
+            $this->send(fn () => app(RealtimeBus::class)->chatsChanged($ids, $group?->id));
         }
     }
 

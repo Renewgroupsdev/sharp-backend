@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\Role;
 use App\Enums\UserStatus;
+use App\Models\Batch;
 use App\Models\College;
 use App\Models\User;
 use App\Support\Avatar;
@@ -80,7 +81,7 @@ class UserService
                 'biography' => $data['biography'] ?? null,
                 'avatar_initials' => Avatar::initials($data['name']),
             ]), [
-                'batch_id' => fn ($id) => AppModelsBatch::find($id)?->name,
+                'batch_id' => fn ($id) => Batch::find($id)?->name,
                 'college_id' => fn ($id) => College::find($id)?->name,
             ]);
             $changes = array_values(array_filter($changes, fn ($c) => $c['field'] !== 'avatar_initials'));

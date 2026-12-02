@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\Role;
 use App\Enums\UserStatus;
-use App\Events\NotificationsPushed;
 use App\Models\Notification;
 use App\Models\User;
 use App\Support\NotificationCatalog;
@@ -171,7 +170,7 @@ class NotificationService
         try {
             $publicIds = User::query()->whereIn('id', $userIds)->pluck('public_id')->map(fn ($p) => (string) $p)->all();
             foreach (array_chunk($publicIds, self::PUSH_CHUNK) as $chunk) {
-                event(new NotificationsPushed($chunk, $payload));
+                app(RealtimeBus::class)->notifications($chunk, $payload);
             }
         } catch (Throwable $e) {
             Log::warning('Notification real-time push failed: '.$e->getMessage());
