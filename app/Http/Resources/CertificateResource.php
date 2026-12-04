@@ -23,6 +23,8 @@ class CertificateResource extends JsonResource
         return [
             'id' => $this->id,
             'number' => $this->number,
+            // What the certificate's QR holds, so scanning it shows the live status (issued, cancelled, ...). Only numbered certificates have one.
+            'qr_token' => $this->number ? app(\App\Services\CertificateQrService::class)->tokenFor($this->user_id, $this->course_id) : null,
             'status' => $this->status,
             'student_id' => $this->student->public_id,
             'name' => $this->student->name,
@@ -39,7 +41,7 @@ class CertificateResource extends JsonResource
             'cancel_reason' => $this->cancel_reason,
             'cancel_note' => $this->cancel_note,
             'created_at' => $this->created_at,
-            'design' => $this->design ?? $this->getAttribute('live_design'),
+            'design' => \App\Support\BrandStore::withLogoUrl($this->design ?? $this->getAttribute('live_design')),
         ] + ($student ? [] : [
             'eligibility' => $metrics ? ['ok' => $metrics['ok'], 'min_attendance' => $metrics['min_attendance'], 'min_score' => $metrics['min_score']] : null,
             'override' => (bool) $this->eligibility_override,

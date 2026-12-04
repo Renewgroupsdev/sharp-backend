@@ -14,7 +14,22 @@ final class PermissionTree
     /** Roles that can be assigned (Trainer works in the mobile app only). */
     public const ROLES = ['super_admin', 'admin', 'mentor', 'member', 'ob', 'institution', 'student'];
 
-    private const ALL = ['super_admin', 'admin'];
+    public const ALL = ['super_admin', 'admin'];
+
+    /** Every role that can sign in to the web portal. */
+    public const EVERYONE = ['super_admin', 'admin', 'mentor', 'member', 'ob', 'institution', 'student'];
+
+    /** A named action for a parts file: `PermissionTree::action('a_users_acct.reset', 'Reset password', ['super_admin', 'admin'])`. */
+    public static function action(string $slug, string $name, array $roles): array
+    {
+        return ['slug' => $slug, 'name' => $name, 'roles' => $roles];
+    }
+
+    /** A part of a module's page (a sub-module): visible to `$roles`, with its own actions and optional tabs. */
+    public static function part(string $slug, string $name, string $icon, array $roles, array $actions = [], array $tabs = []): array
+    {
+        return ['slug' => $slug, 'name' => $name, 'icon' => $icon, 'roles' => $roles, 'actions' => $actions, 'tabs' => $tabs];
+    }
 
     /**
      * The default structure and who gets what. `roles` is the access to the module itself; `actions` and `tabs` list their
@@ -71,12 +86,146 @@ final class PermissionTree
             ['slug' => 'a_gallery', 'name' => 'Gallery', 'icon' => 'bi-images', 'roles' => ['super_admin', 'admin', 'ob', 'mentor', 'member', 'institution', 'student'],
                 'actions' => $crud('a_gallery', ['super_admin', 'admin', 'ob'], ['super_admin', 'admin', 'ob'], ['super_admin', 'admin'])],
             ['slug' => 'a_notif', 'name' => 'Notification Management', 'icon' => 'bi-bell', 'roles' => ['super_admin', 'admin'],
-                'actions' => [$a('a_notif.create', 'Send notification', self::ALL), $a('a_notif.edit', 'Edit rules', self::ALL)]],
+                'actions' => [$a('a_notif.create', 'Send notification', self::ALL), $a('a_notif.edit', 'Edit rules', self::ALL), $a('a_notif.export', 'Export notifications', self::ALL)]],
             ['slug' => 'a_roles', 'name' => 'Roles & Permissions', 'icon' => 'bi-shield-lock', 'roles' => ['super_admin', 'admin'],
                 'actions' => [$a('a_roles.edit', 'Change permissions', self::ALL)]],
             ['slug' => 'a_logs', 'name' => 'Logs Management', 'icon' => 'bi-list-check', 'roles' => ['super_admin', 'admin', 'mentor', 'member', 'institution'], 'actions' => []],
             ['slug' => 'a_reports', 'name' => 'Reports', 'icon' => 'bi-bar-chart', 'roles' => ['super_admin', 'admin', 'ob', 'institution'], 'actions' => []],
+            self::settingsModule(),
         ];
+    }
+
+    /**
+     * The default tree with every parts file laid over it. A file in app/Services/PermissionParts returns
+     * `['<module or sub-module slug>' => ['sub_modules' => [...], 'actions' => [...], 'tabs' => [...]]]`; what it lists is
+     * appended to that node. Keeping one file per module means a module's parts live next to nothing else.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function fullDefinition(): array
+    {
+        $parts = [];
+        foreach (glob(app_path('Services/PermissionParts/*.php')) ?: [] as $file) {
+            foreach ((array) require $file as $slug => $extra) {
+                $parts[$slug] = array_merge_recursive($parts[$slug] ?? [], $extra);
+            }
+        }
+        $lay = function (array $nodes) use (&$lay, $parts): array {
+            return array_map(function (array $node) use (&$lay, $parts) {
+                $extra = $parts[$node['slug']] ?? [];
+                foreach (['actions', 'tabs', 'sub_modules'] as $key) {
+                    $node[$key] = array_merge($node[$key] ?? [], $extra[$key] ?? []);
+                }
+                $node['sub_modules'] = $lay($node['sub_modules']);
+
+                return $node;
+            }, $nodes);
+        };
+
+        return $lay(self::definition());
+    }
+
+    /**
+     * Adds whatever the current definition has and the database lacks: modules, sub-modules, actions and tabs, under the nodes
+     * that exist. A node that is already there is left alone, so grants an admin changed are never overwritten. Safe to run again.
+     * Returns how many nodes were added.
+     */
+    public static function syncMissing(): int
+    {
+        $added = 0;
+        $walk = function (array $nodes, ?int $parentId) use (&$walk, &$added): void {
+            foreach ($nodes as $i => $node) {
+                $id = DB::table('permission_modules')->where('slug', $node['slug'])->value('id');
+                if (! $id) {
+                    self::insertModule($node, $parentId, (int) DB::table('permission_modules')->where('parent_id', $parentId)->max('position') + 1);
+                    $added++;
+                    continue; // insertModule wrote the whole subtree
+                }
+                $roles = $node['roles'] ?? [];
+                foreach ($node['actions'] ?? [] as $action) {
+                    if (! DB::table('permission_actions')->where('slug', $action['slug'])->exists()) {
+                        DB::table('permission_actions')->insert(['module_id' => $id, 'slug' => $action['slug'], 'name' => $action['name'], 'roles' => json_encode($action['roles'] ?? $roles), 'created_at' => now(), 'updated_at' => now()]);
+                        $added++;
+                    }
+                }
+                foreach ($node['tabs'] ?? [] as $t => $tab) {
+                    if (! DB::table('permission_tabs')->where('slug', $tab['slug'])->exists()) {
+                        DB::table('permission_tabs')->insert(['module_id' => $id, 'position' => $t, 'slug' => $tab['slug'], 'name' => $tab['name'], 'icon' => $tab['icon'] ?? null, 'roles' => json_encode($tab['roles'] ?? $roles), 'created_at' => now(), 'updated_at' => now()]);
+                        $added++;
+                    }
+                }
+                $walk($node['sub_modules'] ?? [], $id);
+            }
+        };
+        $walk(self::fullDefinition(), null);
+
+        return $added;
+    }
+
+    /**
+     * The Settings page: each tab is its own grant, and each part of a tab is a sub-module of its own. Holding a sub-module
+     * shows that part; its actions are what the person may change in it (a part can be visible but read-only).
+     *
+     * @return array<string, mixed>
+     */
+    public static function settingsModule(): array
+    {
+        $a = static fn (string $slug, string $name, array $roles) => ['slug' => $slug, 'name' => $name, 'roles' => $roles];
+
+        return ['slug' => 'a_settings', 'name' => 'Settings', 'icon' => 'bi-gear', 'roles' => self::ALL, 'actions' => [],
+            'tabs' => [
+                ['slug' => 'a_settings.tab.appearance', 'name' => 'Appearance', 'icon' => 'bi-palette', 'roles' => self::ALL],
+                ['slug' => 'a_settings.tab.notifications', 'name' => 'Desktop popup settings', 'icon' => 'bi-bell', 'roles' => self::ALL],
+                ['slug' => 'a_settings.tab.live', 'name' => 'Live updates', 'icon' => 'bi-broadcast', 'roles' => ['super_admin']],
+                ['slug' => 'a_settings.tab.data', 'name' => 'Data & about', 'icon' => 'bi-hdd', 'roles' => self::ALL],
+            ],
+            'sub_modules' => [
+                ['slug' => 'a_settings_theme', 'name' => 'Theme & colour', 'icon' => 'bi-palette', 'roles' => self::ALL, 'actions' => [
+                    $a('a_settings_theme.mode', 'Switch light / dark theme', self::ALL),
+                    $a('a_settings_theme.color', 'Change primary colour', self::ALL),
+                ]],
+                ['slug' => 'a_settings_brand', 'name' => 'Logo & favicon', 'icon' => 'bi-image', 'roles' => self::ALL, 'actions' => [
+                    $a('a_settings_brand.logo', 'Change logo', self::ALL),
+                    $a('a_settings_brand.favicon', 'Change favicon', self::ALL),
+                ]],
+                ['slug' => 'a_settings_popup', 'name' => 'Desktop popups', 'icon' => 'bi-bell', 'roles' => self::ALL, 'actions' => [
+                    $a('a_settings_popup.browser', 'Turn on / off in this browser', self::ALL),
+                    $a('a_settings_popup.everyone', 'Turn on for everyone', self::ALL),
+                ]],
+            ]];
+    }
+
+    /**
+     * Brings an existing database up to the current Settings module: adds it, or its missing sub-modules, and drops the
+     * actions an earlier version had (idempotent). Returns whether anything changed.
+     */
+    public static function addSettingsModule(): bool
+    {
+        $def = self::settingsModule();
+        $id = DB::table('permission_modules')->where('slug', 'a_settings')->value('id');
+        if (! $id) {
+            self::insertModule($def, null, (int) DB::table('permission_modules')->whereNull('parent_id')->max('position') + 1);
+
+            return true;
+        }
+
+        $changed = DB::table('permission_actions')->where('module_id', $id)->whereIn('slug', ['a_settings.branding', 'a_settings.popup_all'])->delete() > 0;
+        foreach ($def['sub_modules'] as $i => $sub) {
+            if (! DB::table('permission_modules')->where('slug', $sub['slug'])->exists()) {
+                self::insertModule($sub, $id, $i);
+                $changed = true;
+            }
+        }
+
+        return $changed;
+    }
+
+    /** True when the role holds this module, action or tab slug. */
+    public function allows(string $role, string $slug): bool
+    {
+        $mine = $this->forRole($role);
+
+        return in_array($slug, $mine['modules'], true) || in_array($slug, $mine['actions'], true) || in_array($slug, $mine['tabs'], true);
     }
 
     /** Empties the tree and writes the defaults. */
@@ -86,7 +235,7 @@ final class PermissionTree
             DB::table('permission_tabs')->delete();
             DB::table('permission_actions')->delete();
             DB::table('permission_modules')->delete();
-            foreach (self::definition() as $i => $module) {
+            foreach (self::fullDefinition() as $i => $module) {
                 self::insertModule($module, null, $i);
             }
         });

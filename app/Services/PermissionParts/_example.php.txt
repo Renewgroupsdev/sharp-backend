@@ -1,0 +1,13 @@
+<?php
+// Template (rename to <Module>.php to activate). One file per module; returns parts keyed by the node they extend.
+use App\Services\PermissionTree as P;
+
+return [
+    'a_users' => [
+        'sub_modules' => [
+            P::part('a_users_acct', 'Account & password', 'bi-key', P::ALL, [
+                P::action('a_users_acct.reset', 'Reset password', P::ALL),
+            ]),
+        ],
+    ],
+];

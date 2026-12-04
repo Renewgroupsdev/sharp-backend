@@ -24,6 +24,12 @@ enum Role: string
         return [self::SuperAdmin, self::Admin, self::Ob, self::Mentor];
     }
 
+    /** True when this person may see Super Admin accounts, their activity and their role: only a Super Admin may. */
+    public static function seesSuperAdmin(?\App\Models\User $viewer): bool
+    {
+        return $viewer?->role === self::SuperAdmin;
+    }
+
     public static function values(): array
     {
         return array_column(self::cases(), 'value');

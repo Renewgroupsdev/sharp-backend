@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Web;
 
+use App\Enums\Role;
 use App\Http\Controllers\Api\ApiController;
 use App\Services\AnalyticsService;
 use Illuminate\Http\JsonResponse;
@@ -14,6 +15,6 @@ class AnalyticsController extends ApiController
     {
         $months = (int) $request->integer('months', 6);
 
-        return $this->ok(['analytics' => $analytics->report(in_array($months, [1, 3, 6, 12], true) ? $months : 6)]);
+        return $this->ok(['analytics' => $analytics->report(in_array($months, [1, 3, 6, 12], true) ? $months : 6, Role::seesSuperAdmin($request->user()))]);
     }
 }

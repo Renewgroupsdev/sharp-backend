@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Every role signs in here; per-route role middleware and policies decide access.
 */
+
 Route::prefix('mobile')->name('mobile.')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::post('login', [Mobile\AuthController::class, 'login'])->middleware('throttle:login');
@@ -61,9 +62,14 @@ Route::prefix('mobile')->name('mobile.')->group(function () {
     });
 });
 
+// The mobile app's own API (spec: API_ENDPOINTS.md) under the same /api/mobile prefix. It is registered after the routes above on
+// purpose: for the same method and URL (auth/login, auth/logout) the later route wins, so the app gets the new response, which
+// also carries the old top-level keys (ok, token, user). See routes/mobile_app.php.
+Route::prefix('mobile')->group(base_path('routes/mobile_app.php'));
+
 /*
 |--------------------------------------------------------------------------
-| Web app API   —   /api/web/*
+| Web app API  —   /api/web/*
 |--------------------------------------------------------------------------
 | Same role rules as mobile (middleware + policies); only the token label differs.
 */
@@ -76,6 +82,9 @@ Route::prefix('web')->name('web.')->group(function () {
             Route::post('change-password', [Web\AuthController::class, 'changePassword'])->middleware('active');
         });
     });
+
+    // The system logo and favicon are public: the login page and the browser tab need them before anyone signs in.
+    Route::get('branding', [Web\BrandingController::class, 'show'])->middleware('throttle:120,1');
 
     // Anyone can check a certificate number (no sign-in); it returns only the name, course and dates.
     Route::get('verify/{number}', [Web\CertificateController::class, 'verify'])->where('number', '[A-Za-z0-9\-]+')->middleware('throttle:60,1');
@@ -118,8 +127,10 @@ Route::prefix('web')->name('web.')->group(function () {
         Route::get('courses/{course:id}', [Web\CourseController::class, 'show'])->where('course', '\d+');
         // Modules, lessons and their files: staff, and a mentor on the courses they teach (checked in the controller).
         Route::middleware('role:super_admin,admin,ob,mentor')->group(function () {
-            Route::post('lesson-files', [Web\LessonFileController::class, 'store'])->middleware('throttle:30,1');
-            Route::put('courses/{course:id}/chapters', [Web\CourseController::class, 'chapters'])->where('course', '\d+');
+            Route::post('lesson-files', [Web\LessonFileController::class, 'store'])->middleware(['throttle:30,1', 'perm:a_courses_modules.upload_file']);
+            // One bulk replace behind every module and lesson change, so any of the module / lesson actions lets it through.
+            Route::put('courses/{course:id}/chapters', [Web\CourseController::class, 'chapters'])->where('course', '\d+')
+                ->middleware('perm:a_courses_modules.add_module,a_courses_modules.edit_module,a_courses_modules.delete_module,a_courses_modules.add_lesson,a_courses_modules.edit_lesson,a_courses_modules.delete_lesson');
         });
         Route::middleware('role:super_admin,admin,ob')->group(function () {
             Route::post('course-categories', [Web\CourseCategoryController::class, 'store']);
@@ -139,17 +150,17 @@ Route::prefix('web')->name('web.')->group(function () {
             Route::get('quiz-results', [Web\QuizResultController::class, 'index']);
             Route::get('quiz-attempts', [Web\QuizAttemptController::class, 'index']);
             Route::get('quiz-attempts/{attempt:id}', [Web\QuizAttemptController::class, 'show'])->where('attempt', '\d+');
-            Route::post('quiz-attempts/{attempt:id}/grade', [Web\QuizAttemptController::class, 'grade'])->where('attempt', '\d+');
+            Route::post('quiz-attempts/{attempt:id}/grade', [Web\QuizAttemptController::class, 'grade'])->where('attempt', '\d+')->middleware('perm:a_attempts_marking.mark');
             Route::get('submissions',[Web\SubmissionController::class, 'index']);
             Route::get('submissions/{submission:id}', [Web\SubmissionController::class, 'show'])->where('submission', '\d+');
             // Reviewing and grading are the mentor's (and OB's) job; Admin and Super Admin only read.
-            Route::post('submissions/{submission:id}/review', [Web\SubmissionController::class, 'review'])->where('submission', '\d+')->middleware('role:ob,mentor');
-            Route::post('submissions/{submission:id}/grade', [Web\SubmissionController::class, 'grade'])->where('submission', '\d+')->middleware('role:ob,mentor');
+            Route::post('submissions/{submission:id}/review', [Web\SubmissionController::class, 'review'])->where('submission', '\d+')->middleware(['role:ob,mentor', 'perm:a_assess_subs.review']);
+            Route::post('submissions/{submission:id}/grade', [Web\SubmissionController::class, 'grade'])->where('submission', '\d+')->middleware(['role:ob,mentor', 'perm:a_assess_subs.grade']);
         });
         // Dashboard counts of quiz / assignment / assessment submissions, scoped to the caller (own, batch or all).
         Route::get('submission-stats', [Web\SubmissionController::class, 'stats'])->middleware('role:student,mentor,super_admin,admin,ob');
         // Saving a student's file is for admins only; the student, mentors and OB can only open it in the viewer.
-        Route::get('submission-attachments/{attachment:id}/download', [Web\SubmissionController::class, 'download'])->where('attachment', '\d+')->middleware('role:super_admin,admin')->name('submissions.attachments.download');
+        Route::get('submission-attachments/{attachment:id}/download', [Web\SubmissionController::class, 'download'])->where('attachment', '\d+')->middleware(['role:super_admin,admin', 'perm:a_assess_subs.download'])->name('submissions.attachments.download');
         Route::get('submission-attachments/{attachment:id}/view', [Web\SubmissionController::class, 'download'])->where('attachment', '\d+')->middleware('role:student,super_admin,admin,ob,mentor')->name('submissions.attachments.view');
         Route::get('assessments', [Web\AssessmentController::class, 'index']);
         Route::get('assessments/{assessment:id}/attachment', [Web\AssessmentController::class, 'attachment'])->where('assessment', '\d+')->middleware('role:student,super_admin,admin,ob,mentor');
@@ -175,8 +186,8 @@ Route::prefix('web')->name('web.')->group(function () {
         Route::middleware('role:super_admin,admin,ob,mentor')->prefix('module-unlocks')->group(function () {
             Route::get('/', [Web\ModuleUnlockController::class, 'index']);
             Route::get('overview', [Web\ModuleUnlockController::class, 'overview']);
-            Route::post('/', [Web\ModuleUnlockController::class, 'store']);
-            Route::delete('{unlock}', [Web\ModuleUnlockController::class, 'destroy'])->where('unlock', '\d+');
+            Route::post('/', [Web\ModuleUnlockController::class, 'store'])->middleware('perm:a_learn_unlock.unlock');
+            Route::delete('{unlock}', [Web\ModuleUnlockController::class, 'destroy'])->where('unlock', '\d+')->middleware('perm:a_learn_unlock.relock');
         });
 
         // Learning management: progress per enrolled student and course (ids travel in the body / query, public ids contain slashes).
@@ -228,7 +239,7 @@ Route::prefix('web')->name('web.')->group(function () {
         Route::get('permissions/mine', [Web\PermissionController::class, 'mine']);
         // Mentor feedback on a student in a course: readable by the student and by those who oversee them; staff and mentors write it.
         Route::get('course-feedback', [Web\CourseFeedbackController::class, 'index']);
-        Route::post('course-feedback', [Web\CourseFeedbackController::class, 'store'])->middleware('role:super_admin,admin,ob,mentor');
+        Route::post('course-feedback', [Web\CourseFeedbackController::class, 'store'])->middleware(['role:super_admin,admin,ob,mentor', 'perm:a_courses_feedback.write']);
         Route::middleware('role:super_admin,admin')->group(function () {
             Route::get('permissions/tree', [Web\PermissionController::class, 'tree']);
             Route::put('permissions/tree', [Web\PermissionController::class, 'save']);
@@ -240,10 +251,11 @@ Route::prefix('web')->name('web.')->group(function () {
         Route::get('realtime/config', [Web\RealtimeSettingsController::class, 'config']);
         // Desktop notifications (Web Push) for the signed-in person's own browsers.
         Route::get('push/key', [Web\PushController::class, 'key']);
-        Route::put('push/enabled', [Web\PushController::class, 'setEnabled'])->middleware('role:super_admin,admin');
+        Route::put('push/enabled', [Web\PushController::class, 'setEnabled'])->middleware('perm:a_settings_popup.everyone');
+        Route::put('branding', [Web\BrandingController::class, 'update'])->middleware('perm:a_settings_brand'); // the logo and the favicon are checked one by one in the controller
         Route::post('push/subscribe', [Web\PushController::class, 'subscribe']);
         Route::post('push/unsubscribe', [Web\PushController::class, 'unsubscribe']);
-        Route::middleware('role:super_admin')->group(function () {
+        Route::middleware('perm:a_settings.tab.live')->group(function () {
             Route::get('realtime/settings', [Web\RealtimeSettingsController::class, 'show']);
             Route::put('realtime/settings', [Web\RealtimeSettingsController::class, 'update']);
             Route::post('realtime/settings/test', [Web\RealtimeSettingsController::class, 'test']);
@@ -290,10 +302,10 @@ Route::prefix('web')->name('web.')->group(function () {
         Route::get('users', [Web\UserController::class, 'index']);
         Route::post('users', [Web\UserController::class, 'store']);
         Route::prefix('users/{user:public_id}')->where(['user' => '.+'])->group(function () {
-            Route::post('suspend', [Web\UserController::class, 'suspend']);
-            Route::post('activate', [Web\UserController::class, 'activate']);
-            Route::post('reset-password', [Web\UserController::class, 'resetPassword']);
-            Route::put('batch', [Web\UserController::class, 'changeBatch']);
+            Route::post('suspend', [Web\UserController::class, 'suspend'])->middleware('perm:a_users_acct.suspend');
+            Route::post('activate', [Web\UserController::class, 'activate'])->middleware('perm:a_users_acct.suspend');
+            Route::post('reset-password', [Web\UserController::class, 'resetPassword'])->middleware('perm:a_users_acct.reset');
+            Route::put('batch', [Web\UserController::class, 'changeBatch'])->middleware('perm:a_users_acct.batch');
             Route::get('courses', [Web\UserController::class, 'courses'])->middleware('role:super_admin,admin,ob');
             Route::post('courses', [Web\UserController::class, 'enroll'])->middleware('role:super_admin,admin,ob');
             Route::post('courses/remove', [Web\UserController::class, 'unenroll'])->middleware('role:super_admin,admin,ob');
@@ -305,25 +317,25 @@ Route::prefix('web')->name('web.')->group(function () {
         // Attendance
         Route::get('attendance', [Web\AttendanceController::class, 'index']);
         Route::get('attendance/summary', [Web\AttendanceController::class, 'summary']);
-        Route::get('attendance/list', [Web\AttendanceController::class, 'list'])->middleware('role:super_admin,admin,ob,mentor,institution');
-        Route::post('attendance', [Web\AttendanceController::class, 'store'])->middleware('role:super_admin,admin,ob,mentor');
-        Route::post('attendance/bulk', [Web\AttendanceController::class, 'bulk'])->middleware('role:super_admin,admin,ob,mentor');
+        // Marking needs the role (the scope rules in the service assume staff or a mentor) and the permission set on Roles & Permissions.
+        Route::get('attendance/list', [Web\AttendanceController::class, 'list'])->middleware(['role:super_admin,admin,ob,mentor,institution', 'perm:a_attend_reports,a_attend_manual']);
+        Route::post('attendance', [Web\AttendanceController::class, 'store'])->middleware(['role:super_admin,admin,ob,mentor', 'perm:a_attend_manual.mark,a_attend_reports.update']);
+        Route::post('attendance/bulk', [Web\AttendanceController::class, 'bulk'])->middleware(['role:super_admin,admin,ob,mentor', 'perm:a_attend_manual.bulk']);
 
         // Attendance reports: a student reports Present / Absent for today, staff and mentors mark the final status.
-        Route::get('attendance-requests', [Web\AttendanceRequestController::class, 'index'])->middleware('role:student,mentor,super_admin,admin,ob');
+        // Who may open the list is the Attendance module on Roles & Permissions (the service limits each role to its own scope).
+        Route::get('attendance-requests', [Web\AttendanceRequestController::class, 'index'])->middleware('perm:a_attend');
         Route::post('attendance-requests', [Web\AttendanceRequestController::class, 'store'])->middleware('role:student');
         Route::post('attendance-requests/{attendanceRequest:id}/mark', [Web\AttendanceRequestController::class, 'mark'])
-            ->where('attendanceRequest', '\d+')->middleware('role:super_admin,admin,ob,mentor');
+            ->where('attendanceRequest', '\d+')->middleware(['role:super_admin,admin,ob,mentor', 'perm:a_attend_reports.mark']);
 
-        // Gallery: everyone views; staff add, edit and remove.
+        // Gallery: everyone views every event. The permissions say who may add / edit / delete; the controller limits them to their own
+        // events, except Admin and Super Admin who manage all.
         Route::get('gallery', [Web\GalleryController::class, 'index']);
-        Route::middleware('role:super_admin,admin,ob')->group(function () {
-            Route::post('gallery', [Web\GalleryController::class, 'store']);
-            Route::put('gallery/{item}', [Web\GalleryController::class, 'update'])->where('item', '[0-9]+');
-        });
-        Route::delete('gallery/{item}', [Web\GalleryController::class, 'destroy'])->where('item', '[0-9]+')->middleware('role:super_admin,admin');
-        Route::delete('gallery/events', [Web\GalleryController::class, 'destroyEvent'])
-            ->middleware('role:super_admin,admin');
+        Route::post('gallery', [Web\GalleryController::class, 'store'])->middleware('perm:a_gallery_media.upload');
+        Route::put('gallery/{item}', [Web\GalleryController::class, 'update'])->where('item', '[0-9]+')->middleware('perm:a_gallery_media.details');
+        Route::delete('gallery/{item}', [Web\GalleryController::class, 'destroy'])->where('item', '[0-9]+')->middleware('perm:a_gallery_media.remove');
+        Route::delete('gallery/events', [Web\GalleryController::class, 'destroyEvent'])->middleware('perm:a_gallery_albums.remove');
 
         // Common Floor
         Route::get('common-floor', [Web\CommonFloorController::class, 'index']);
@@ -350,11 +362,10 @@ Route::prefix('web')->name('web.')->group(function () {
             Route::post('groups/{group}/members/remove', [Web\CommunityController::class, 'removeMember'])->where('group', '\d+');
             Route::delete('groups/{group}', [Web\CommunityController::class, 'destroy'])->where('group', '\d+');
 
-            Route::middleware('role:super_admin,admin,ob')->group(function () {
-                Route::get('overview', [Web\CommunityController::class, 'overview']);
-                Route::get('person', [Web\CommunityController::class, 'person']);
-                Route::delete('groups/{group}/messages/{message}', [Web\CommunityController::class, 'removeMessage'])->where(['group' => '\d+', 'message' => '\d+']);
-            });
+            // The review screens and removing a message follow the moderation permissions on Roles & Permissions (staff by default).
+            Route::get('overview', [Web\CommunityController::class, 'overview'])->middleware('perm:a_comms_moderation.overview');
+            Route::get('person', [Web\CommunityController::class, 'person'])->middleware('perm:a_comms_moderation.overview');
+            Route::delete('groups/{group}/messages/{message}', [Web\CommunityController::class, 'removeMessage'])->where(['group' => '\d+', 'message' => '\d+'])->middleware('perm:a_comms_moderation.remove');
         });
 
         // Logs: staff see everything; everyone else their own activity, plus their students' (see the controller).

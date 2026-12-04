@@ -26,14 +26,14 @@ class UserController extends MobileUserController
         $users = User::query()
             ->with('batch:id,name')
             ->filter($request->only(['role', 'college_id', 'status', 'q']))
+            ->when(! Role::seesSuperAdmin($actor), fn ($q) => $q->where('role', '!=', Role::SuperAdmin->value)) // Super Admins are hidden from everyone else
             ->when($actor->role === Role::Mentor, fn ($q) => $q->where(fn ($w) => $w
                 ->where('id', $actor->id)
                 ->orWhere(fn ($s) => $s->where('role', Role::Student->value)->whereIn('batch_id', StudentScope::batchIds($actor)))
                 ->orWhere(fn ($m) => $m->where('role', Role::Mentor->value)->whereIn('name', $this->coMentors($actor)))))
             ->when($actor->role === Role::Institution, fn ($q) => $q->where(fn ($w) => $w
                 ->where('id', $actor->id)
-                ->orWhere(fn ($s) => $s->where('role', Role::Student->value)->where('college_id', $actor->college_id ?? 0))
-                ->orWhere(fn ($m) => $m->where('role', Role::Mentor->value)->whereIn('name', StudentScope::collegeMentorNames($actor)))))
+                ->orWhere(fn ($s) => $s->where('role', Role::Student->value)->where('college_id', $actor->college_id ?? 0)))) // their own institute's students only
             ->latest('id')
             ->limit(500)
             ->get();
@@ -97,7 +97,7 @@ class UserController extends MobileUserController
         $actor = request()->user();
         abort_if($actor->role === Role::Mentor && $user->id !== $actor->id && ! ($user->role === Role::Student && StudentScope::allows($actor, $user)) && ! ($user->role === Role::Mentor && in_array($user->name, $this->coMentors($actor), true)), 403, 'You can only view your own students.');
 
-        abort_if($actor->role === Role::Institution && $user->id !== $actor->id && ! ($user->role === Role::Student && StudentScope::allows($actor, $user)) && ! ($user->role === Role::Mentor && in_array($user->name, StudentScope::collegeMentorNames($actor), true)), 403, 'You can only view the students of your institute.');
+        abort_if($actor->role === Role::Institution && $user->id !== $actor->id && ! ($user->role === Role::Student && StudentScope::allows($actor, $user)), 403, 'You can only view the students of your institute.');
 
         $data = ['user' => new UserResource($user)];
 

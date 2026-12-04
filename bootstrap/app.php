@@ -30,6 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => EnsureRole::class,
+            'perm' => \App\Http\Middleware\EnsurePermission::class,
+            'mobile.role' => \App\Http\Middleware\EnsureMobileRole::class,
+            'mobile.access' => \App\Http\Middleware\EnforceMobileAccess::class,
             'active' => EnsureAccountActive::class,
         ]);
     })
@@ -43,6 +46,18 @@ return Application::configure(basePath: dirname(__DIR__))
             [],
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         );
+
+        // The mobile app's routes (controllers in the MobileApp folder, under /api/mobile) use their own envelope: {success, code, message, data, meta, errors}.
+        $mobile = fn (Request $r) => str_contains((string) $r->route()?->getActionName(), 'Controllers\Api\MobileApp');
+        $mobileFail = fn (string $code, string $message, int $status, ?array $errors = null) => response()->json(
+            ['success' => false, 'code' => $code, 'message' => $message, 'data' => null, 'meta' => (object) [], 'errors' => $errors],
+            $status, [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        );
+        $exceptions->render(fn (ValidationException $e, Request $r) => $mobile($r) ? $mobileFail('VALIDATION_ERROR', $e->validator->errors()->first(), 422, $e->errors()) : null);
+        $exceptions->render(fn (AuthenticationException $e, Request $r) => $mobile($r) ? $mobileFail('UNAUTHENTICATED', 'Not signed in.', 401) : null);
+        $exceptions->render(fn (AuthorizationException $e, Request $r) => $mobile($r) ? $mobileFail('FORBIDDEN', $e->getMessage() ?: 'You do not have permission to do that.', 403) : null);
+        $exceptions->render(fn (ModelNotFoundException $e, Request $r) => $mobile($r) ? $mobileFail('NOT_FOUND', class_basename($e->getModel()).' not found.', 404) : null);
+        $exceptions->render(fn (HttpExceptionInterface $e, Request $r) => $mobile($r) ? $mobileFail(match ($e->getStatusCode()) { 401 => 'UNAUTHENTICATED', 403 => 'FORBIDDEN', 404 => 'NOT_FOUND', 409 => 'CONFLICT', 422 => 'VALIDATION_ERROR', 429 => 'TOO_MANY_REQUESTS', default => 'ERROR' }, $e->getMessage() ?: 'Request failed.', $e->getStatusCode()) : null);
 
         $exceptions->render(fn (ValidationException $e) => $fail($e->validator->errors()->first(), 422, ['errors' => $e->errors()]));
         $exceptions->render(fn (AuthenticationException $e) => $fail(

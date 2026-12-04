@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharp API Client</title>
+<style>
+:root{--bg:#fff;--panel:#f7f7f8;--panel2:#efeff1;--ink:#212121;--mute:#6b6b6b;--line:#dcdce0;--brand:#ff6c37;--brand-ink:#fff;--sel:#fff1ea;--ok:#0d8a4b;--bad:#d2352c;--warn:#b7791f;--code:#fbfbfc;--GET:#0d8a4b;--POST:#b7791f;--PUT:#1f6fd1;--DELETE:#d2352c;--key:#a31515;--str:#0b6b3a;--num:#1f6fd1;--bool:#a626a4}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--panel:#232326;--panel2:#2c2c30;--ink:#ececec;--mute:#9a9aa2;--line:#38383d;--sel:#3a2a22;--ok:#4ade80;--bad:#ff7b72;--warn:#f0b429;--code:#18181a;--GET:#4ade80;--POST:#f0b429;--PUT:#6cb2ff;--DELETE:#ff7b72;--key:#ff9b8f;--str:#7ee2a8;--num:#79b8ff;--bool:#d8a2ff}}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 8px}
+input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--brand) 55%,transparent);outline-offset:-1px}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:5px 10px}
+button:hover{background:var(--panel2)}button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}button.primary:hover{filter:brightness(.94)}
+.top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top b{font-size:14px}.grow{flex:1}.pill{font-size:12px;color:var(--mute)}
+.app{flex:1;display:flex;min-height:0}
+aside{width:310px;min-width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+.side-tabs{display:flex;border-bottom:1px solid var(--line)}.side-tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px;border-bottom:2px solid transparent}
+.side-tabs button.on{border-bottom-color:var(--brand);font-weight:600}
+.side-search{padding:8px}.side-search input{width:100%}
+.tree{flex:1;overflow:auto;padding:0 4px 10px}
+.folder{display:flex;align-items:center;gap:6px;padding:5px 8px;cursor:pointer;font-weight:600;border-radius:4px;user-select:none}.folder:hover{background:var(--panel2)}
+.folder .car{display:inline-block;transition:transform .12s;color:var(--mute)}.folder.open .car{transform:rotate(90deg)}
+.items{display:none}.folder.open+.items{display:block}
+.item{display:flex;gap:8px;align-items:baseline;padding:4px 8px 4px 26px;cursor:pointer;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item.deny{opacity:.5}.item:hover{background:var(--panel2)}.item.on{background:var(--sel)}
+.m{font-size:10px;font-weight:700;min-width:38px}.GET{color:var(--GET)}.POST{color:var(--POST)}.PUT{color:var(--PUT)}.DELETE{color:var(--DELETE)}
+.item span.n{overflow:hidden;text-overflow:ellipsis}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--panel)}
+.tab{display:flex;align-items:center;gap:6px;padding:7px 10px;border-right:1px solid var(--line);cursor:pointer;white-space:nowrap;max-width:230px;border-bottom:2px solid transparent}
+.tab.on{background:var(--bg);border-bottom-color:var(--brand)}.tab .x{color:var(--mute);padding:0 3px;border-radius:3px}.tab .x:hover{background:var(--panel2)}
+.tab .t{overflow:hidden;text-overflow:ellipsis}
+.empty{margin:auto;color:var(--mute);text-align:center;padding:40px}
+.req{display:flex;flex-direction:column;flex:1;min-height:0}
+.urlbar{display:flex;gap:6px;padding:10px 12px}
+.urlbar select{width:100px;font-weight:700}.urlbar input{flex:1;font-family:ui-monospace,Consolas,monospace}
+.split{flex:1;display:flex;flex-direction:column;min-height:0}
+.pane{display:flex;flex-direction:column;min-height:120px;overflow:hidden}
+.pane.ptop{flex:0 0 42%;border-bottom:1px solid var(--line)}.pane.pbot{flex:1}
+.subtabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line)}
+.subtabs button{border:0;background:transparent;border-radius:0;padding:7px 10px;border-bottom:2px solid transparent;color:var(--mute)}
+.subtabs button.on{color:var(--ink);border-bottom-color:var(--brand);font-weight:600}
+.subtabs .sp{flex:1}.subtabs .meta{align-self:center;color:var(--mute);display:flex;gap:12px;align-items:center}
+.body{flex:1;overflow:auto;padding:10px 12px}
+table.kv{width:100%;border-collapse:collapse}table.kv td{border:1px solid var(--line);padding:0}
+table.kv input[type=text],table.kv input:not([type]){width:100%;border:0;border-radius:0;background:transparent;padding:6px 8px}
+table.kv td.c{width:30px;text-align:center}table.kv td.s{width:82px}table.kv td.x{width:30px;text-align:center;cursor:pointer;color:var(--mute)}
+table.kv th{border:1px solid var(--line);padding:5px 8px;text-align:left;color:var(--mute);font-weight:500;background:var(--panel)}
+.hint{color:var(--mute);margin:6px 0}
+textarea.raw{width:100%;height:100%;min-height:150px;resize:none;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--code)}
+.radio{display:flex;gap:14px;margin-bottom:8px}.radio label{display:flex;gap:4px;align-items:center}
+pre{margin:0;font:12px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;tab-size:2}
+.badge{padding:1px 8px;border-radius:3px;font-weight:700}.b2{color:var(--ok)}.b3{color:var(--warn)}.b4{color:var(--bad)}
+.code{background:var(--code);border:1px solid var(--line);border-radius:4px;padding:10px}
+.k{color:var(--key)}.s{color:var(--str)}.nu{color:var(--num)}.bo{color:var(--bool)}
+.tw{overflow:auto;max-height:100%}
+table.dt{border-collapse:collapse;width:max-content;min-width:100%;font-size:12px}
+table.dt th{position:sticky;top:0;background:var(--panel);text-align:left;border:1px solid var(--line);padding:5px 8px;white-space:nowrap}
+table.dt td{border:1px solid var(--line);padding:4px 8px;vertical-align:top;max-width:340px;overflow-wrap:anywhere}
+table.dt tbody tr:nth-child(even){background:var(--panel)}.mute{color:var(--mute)}
+.hrow{display:flex;border-bottom:1px solid var(--line);padding:5px 0}.hrow b{width:230px;flex:none;word-break:break-all}
+.hist{padding:6px 8px;cursor:pointer;border-radius:4px;display:flex;gap:8px;align-items:baseline}.hist:hover{background:var(--panel2)}
+.hist .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.hist small{color:var(--mute)}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:16px;width:min(560px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+.ex{display:flex;gap:6px;align-items:center}
+@media(max-width:760px){aside{position:fixed;inset:46px 0 0 0;z-index:5;width:auto}aside.hide{display:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <button id="menu" title="Toggle collection">☰</button>
+  <b>Sharp API Client</b>
+  <span class="pill" id="who">Not signed in</span>
+  <span class="grow"></span>
+  <button id="vars">Variables</button>
+  <button id="accessBtn" title="Permissions and actions of the signed-in user">My access</button>
+  <button id="login" class="primary">Sign in</button>
+  <a href="collection" download="sharp-mobile-api.postman_collection.json" class="pill">Export Postman</a>
+</div>
+<div class="app">
+  <aside id="aside">
+    <div class="side-tabs"><button class="on" data-st="col">Collection</button><button data-st="hist">History</button></div>
+    <div class="side-search"><input id="q" placeholder="Search endpoints" aria-label="Search endpoints"></div>
+    <div class="tree" id="tree"></div>
+  </aside>
+  <main>
+    <div class="tabs" id="tabs"></div>
+    <div id="view" class="req"><div class="empty">Pick an endpoint from the collection<br>or sign in first with the button above.</div></div>
+  </main>
+</div>
+
+<dialog id="dlgVars">
+  <h3 style="margin-top:0">Variables</h3>
+  <p class="hint">Use them as <code>{{name}}</code> in the URL, headers and body. Sign in fills <code>token</code>, <code>role_id</code> and <code>role</code>.</p>
+  <table class="kv" id="varTable"></table>
+  <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button id="varClose" class="primary">Done</button></div>
+</dialog>
+<dialog id="dlgAccess" style="width:min(860px,96vw)">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">My access</h3><button id="accessClose">Close</button></div>
+  <p class="hint" id="accessWho"></p>
+  <div class="subtabs" id="accessTabs" style="padding:0"></div>
+  <div id="accessBody" style="max-height:62vh;overflow:auto;padding-top:10px"></div>
+</dialog>
+<dialog id="dlgLogin">
+  <h3 style="margin-top:0">Sign in</h3>
+  <p class="hint">Calls <code>POST /auth/login</code> and stores the token for every request.</p>
+  <div style="display:grid;gap:8px"><input id="lu" placeholder="Username" aria-label="Username"><input id="lp" type="password" placeholder="Password" aria-label="Password"><div id="le" class="b4"></div></div>
+  <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button id="lout">Sign out</button><button id="lgo" class="primary">Sign in</button></div>
+</dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const root=location.pathname.replace(/\/tester\/?$/,'');
+let vars=ls.get('vars',null)||{baseUrl:location.origin+root,token:'',role_id:'1',role:'super_admin',name:''};
+/* the base URL always follows the address this page was opened from, unless it was edited by hand in Variables */
+if(!ls.get('baseUrlCustom',false))vars.baseUrl=location.origin+root;
+let endpoints=[],tabs=[],active=-1,history=ls.get('history',[]),sideMode='col';
+const saveVars=()=>ls.set('vars',vars);
+
+/* Copy to the clipboard. navigator.clipboard only exists on HTTPS or localhost; on plain http (a LAN address) it is undefined, so fall back to execCommand. */
+async function copyText(text,btn){
+  let ok=false;
+  try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);ok=true}}catch{}
+  if(!ok){
+    const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(t);t.focus();t.select();t.setSelectionRange(0,text.length);
+    try{ok=document.execCommand('copy')}catch{}
+    t.remove();
+  }
+  if(btn){const old=btn.dataset.label||btn.textContent;btn.dataset.label=old;btn.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>{btn.textContent=old},1400)}
+  return ok;
+}
+const copyBtn=(id,label='Copy')=>`<button type="button" class="cpy" data-id="${id}">${label}</button>`;
+/* ---------- request model ---------- */
+function newReq(e){
+  const pathVars=[...e.path.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).filter(k=>k!=='role_id');
+  const tpl=e.path.replace(/\{(\w+)\}/g,(m,k)=>k==='role_id'?'{{role_id}}':':'+k);
+  const mp=e.multipart||null;
+  return {key:e.method+' '+e.path,name:e.name.replace(/^\w+ /,''),method:e.method,tpl,
+    params:Object.entries(e.query||{}).map(([k,v])=>({on:!(v===''||v==='all'),k,v:String(v)})),
+    pathVars:pathVars.map(k=>({k,v:e.params[k]||'1'})),
+    headers:[{on:true,k:'Accept',v:'application/json'}],
+    auth:e.auth!==false,
+    bodyMode:mp?'form':(e.body?'json':'none'),
+    json:e.body?JSON.stringify(e.body,null,2):'',
+    form:mp?Object.entries(mp).map(([k,v])=>({on:true,k,v:v==='@file'?'':String(v),file:v==='@file'})):[],
+    files:{},fileRows:[],sub:'params',rsub:'body',res:ls.get('res:'+e.method+' '+e.path,null),rpretty:true,sending:false};
+}
+const sub=s=>String(s).replace(/\{\{(\w+)\}\}/g,(m,k)=>vars[k]??m);
+function buildUrl(r){
+  let p=sub(r.tpl);
+  r.pathVars.forEach(pv=>{p=p.replace(':'+pv.k,encodeURIComponent(sub(pv.v)))});
+  const qs=r.params.filter(x=>x.on&&x.k).map(x=>encodeURIComponent(sub(x.k))+'='+encodeURIComponent(sub(x.v))).join('&');
+  return sub('{{baseUrl}}').replace(/\/$/,'')+'/'+p.replace(/^\//,'')+(qs?'?'+qs:'');
+}
+/* the url bar shows the raw template; typing in it re-parses query + path */
+function urlText(r){const qs=r.params.filter(x=>x.on&&x.k).map(x=>x.k+'='+x.v).join('&');return '{{baseUrl}}/'+r.tpl+(qs?'?'+qs:'')}
+function parseUrlText(r,t){
+  const [path,qs=''] = t.split('?');
+  r.tpl=path.replace(/^\{\{baseUrl\}\}\/?/,'').replace(/^https?:\/\/[^/]+\/?/,'');
+  const old=Object.fromEntries(r.params.map(p=>[p.k,p]));
+  r.params=qs?qs.split('&').filter(Boolean).map(kv=>{const i=kv.indexOf('=');const k=i<0?kv:kv.slice(0,i),v=i<0?'':kv.slice(i+1);return {on:true,k,v}}):[];
+  const names=[...r.tpl.matchAll(/:(\w+)/g)].map(m=>m[1]);
+  r.pathVars=names.map(k=>r.pathVars.find(p=>p.k===k)||{k,v:'1'});
+}
+function curl(r){
+  const h=headersOf(r);const parts=['curl -X '+r.method+" '"+buildUrl(r)+"'"];
+  Object.entries(h).forEach(([k,v])=>parts.push("  -H '"+k+': '+v+"'"));
+  if(hasJsonFiles(r)){
+    let o={};try{o=JSON.parse(sub(r.json||'{}'))||{}}catch{}
+    Object.entries(o).forEach(([k,v])=>parts.push("  -F '"+k+'='+(typeof v==='object'?JSON.stringify(v):v)+"'"));
+    r.fileRows.filter(f=>f.k).forEach(f=>parts.push("  -F '"+f.k+"=@/path/to/file'"));
+  }else if(r.method!=='GET'&&r.bodyMode==='json'&&r.json.trim())parts.push("  -d '"+sub(r.json).replace(/'/g,"'\\''")+"'");
+  if(r.bodyMode==='form')r.form.filter(f=>f.on&&f.k).forEach(f=>parts.push("  -F '"+f.k+'='+(f.file?'@/path/to/file':sub(f.v))+"'"));
+  return parts.join(' \\\n');
+}
+function headersOf(r){
+  const h={};r.headers.filter(x=>x.on&&x.k).forEach(x=>h[x.k]=sub(x.v));
+  if(r.auth&&vars.token){h.Authorization='Bearer '+vars.token;h['X-Role-Id']=vars.role_id;h['X-Role']=vars.role}
+  if(r.bodyMode==='json'&&r.method!=='GET'&&r.json.trim()&&!hasJsonFiles(r))h['Content-Type']='application/json';
+  return h;
+}
+/* a JSON body with file rows is sent as multipart: JSON keys become form fields, files are attached */
+const hasJsonFiles=r=>r.bodyMode==='json'&&(r.fileRows||[]).some(f=>f.k&&(r.files[f.k]||[]).length);
+function jsonFormData(r){
+  const fd=new FormData();let o={};try{o=JSON.parse(sub(r.json||'{}'))||{}}catch{}
+  Object.entries(o).forEach(([k,v])=>{
+    if(v===null)return;
+    if(Array.isArray(v))v.forEach(x=>fd.append(k.endsWith('[]')?k:k+'[]',typeof x==='object'?JSON.stringify(x):String(x)));
+    else if(typeof v==='object')fd.append(k,JSON.stringify(v));
+    else fd.append(k,typeof v==='boolean'?(v?'1':'0'):String(v))});
+  r.fileRows.filter(f=>f.k).forEach(f=>(r.files[f.k]||[]).forEach(x=>fd.append(f.k,x)));
+  return fd;
+}
+/* PHP only reads multipart on POST, so PUT / PATCH / DELETE with files go as POST plus _method */
+function multipartMethod(r,fd){if(r.method!=='POST'){fd.append('_method',r.method);return 'POST'}return r.method}
+
+/* ---------- send ---------- */
+async function send(r){
+  if(r.bodyMode==='json'&&r.json.trim()){try{JSON.parse(sub(r.json))}catch(e){r.res={error:'Body is not valid JSON: '+e.message};render();return}}
+  const url=buildUrl(r),headers=headersOf(r);let body,verb=r.method;
+  if(r.method!=='GET'){
+    if(r.bodyMode==='json'&&hasJsonFiles(r)){body=jsonFormData(r);verb=multipartMethod(r,body)}
+    else if(r.bodyMode==='json'&&r.json.trim())body=sub(r.json);
+    if(r.bodyMode==='form'){const fd=new FormData();r.form.filter(f=>f.on&&f.k).forEach(f=>{if(f.file){(r.files[f.k]||[]).forEach(x=>fd.append(f.k,x))}else fd.append(f.k,sub(f.v))});verb=multipartMethod(r,fd);body=fd}
+  }
+  r.sending=true;render();const t0=performance.now();
+  try{
+    const res=await fetch(url,{method:verb,headers,body});
+    const text=await res.text();const ms=Math.round(performance.now()-t0);
+    r.res={status:res.status,statusText:res.statusText,ms,size:new Blob([text]).size,text,headers:[...res.headers.entries()],url,method:r.method,at:new Date().toISOString(),
+      reqBody:r.bodyMode==='json'?r.json:'',curl:curl(r)};
+    let j=null;try{j=JSON.parse(text)}catch{}
+    if(j&&j.success&&j.data&&j.data.token&&j.data.user){vars.token=j.data.token;vars.role_id=String(j.data.user.role_id);vars.role=j.data.user.role;vars.name=j.data.user.name;saveVars();who();loadAccess()}
+    else if(j&&j.success&&j.data&&j.data.token){vars.token=j.data.token;saveVars()}
+    ls.set('res:'+r.key,{...r.res,text:text.length>200000?text.slice(0,200000):text});
+    history.unshift({key:r.key,method:r.method,url,status:res.status,ms,at:r.res.at});history=history.slice(0,60);ls.set('history',history);
+  }catch(e){r.res={error:'Could not reach the server: '+e.message+'. Check the baseUrl variable.'}}
+  r.sending=false;render();if(sideMode==='hist')drawSide();
+}
+
+/* ---------- rendering ---------- */
+function who(){$('#who').textContent=vars.token?`Signed in: ${vars.name||'user'} · role ${vars.role_id} (${vars.role})`:'Not signed in'}
+function jsonHtml(t){
+  let j;try{j=JSON.parse(t)}catch{return esc(t)}
+  const go=(v,ind)=>{const pad='  '.repeat(ind);
+    if(v===null)return '<span class="bo">null</span>';
+    if(Array.isArray(v))return v.length?'[\n'+v.map(x=>pad+'  '+go(x,ind+1)).join(',\n')+'\n'+pad+']':'[]';
+    if(typeof v==='object'){const k=Object.keys(v);return k.length?'{\n'+k.map(x=>pad+'  <span class="k">"'+esc(x)+'"</span>: '+go(v[x],ind+1)).join(',\n')+'\n'+pad+'}':'{}'}
+    if(typeof v==='string')return '<span class="s">'+esc(JSON.stringify(v))+'</span>';
+    if(typeof v==='boolean')return '<span class="bo">'+v+'</span>';
+    return '<span class="nu">'+v+'</span>'};
+  return go(j,0);
+}
+/* ---------- response as a table ---------- */
+function findArrays(v,path,out,depth=0){
+  if(Array.isArray(v)&&v.length&&v.every(i=>i&&typeof i==='object'&&!Array.isArray(i)))out.push(path);
+  if(v&&typeof v==='object'&&!Array.isArray(v)&&depth<4)Object.entries(v).forEach(([k,c])=>findArrays(c,path?path+'.'+k:k,out,depth+1));
+}
+const atPath=(o,p)=>p?p.split('.').reduce((a,k)=>a==null?a:a[k],o):o;
+function flatten(v,prefix,out){
+  if(v&&typeof v==='object'&&(Array.isArray(v)?v.length:Object.keys(v).length)&&!(Array.isArray(v)&&v.every(i=>typeof i!=='object'))){
+    Object.entries(v).forEach(([k,c])=>flatten(c,prefix?prefix+'.'+k:k,out))}
+  else out.push([prefix||'(value)',v]);
+  return out;
+}
+function cell(v){
+  if(v===null||v===undefined)return '<span class="bo">null</span>';
+  if(typeof v==='boolean')return `<span class="bo">${v}</span>`;
+  if(typeof v==='number')return `<span class="nu">${v}</span>`;
+  if(typeof v==='object'){const s=JSON.stringify(v);return `<span title="${esc(s)}">${esc(s.length>70?s.slice(0,70)+'…':s)}</span>`}
+  return esc(v);
+}
+function drawTable(r,x,box){
+  let j;try{j=JSON.parse(x.text)}catch{box.innerHTML='<div class="hint">The response is not JSON, so there is no table. See Body.</div>';return}
+  const paths=[];findArrays(j,'',paths);
+  if(!paths.length){
+    const rows=flatten(j,'',[]);
+    box.innerHTML=`<table class="dt"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${rows.map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td>${cell(v)}</td></tr>`).join('')}</tbody></table>`;return}
+  if(!paths.includes(r.tpath))r.tpath=paths.find(p=>p==='data.items')||paths[0];
+  const list=atPath(j,r.tpath),cols=[];
+  list.forEach(o=>Object.keys(o).forEach(k=>{if(!cols.includes(k))cols.push(k)}));
+  const shown=list.slice(0,500);
+  box.innerHTML=`<div class="ex" style="margin-bottom:8px"><label>Rows from <select id="tp">${paths.map(p=>`<option ${p===r.tpath?'selected':''}>${esc(p)}</option>`).join('')}</select></label><span class="hint">${list.length} row${list.length===1?'':'s'}${list.length>500?' (first 500 shown)':''}</span></div>
+  <div class="tw"><table class="dt"><thead><tr><th>#</th>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${shown.map((o,i)=>`<tr><td class="mute">${i+1}</td>${cols.map(c=>`<td>${cell(o[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  $('#tp').onchange=e=>{r.tpath=e.target.value;drawTable(r,x,box)};
+}
+function kvTable(rows,opts={}){
+  const t=document.createElement('table');t.className='kv';
+  t.innerHTML='<tr><th></th><th>Key</th><th>Value</th>'+(opts.type?'<th>Type</th>':'')+'<th></th></tr>';
+  const draw=()=>{ $$('tr.d',t).forEach(x=>x.remove());
+    rows.forEach((row,i)=>{const tr=document.createElement('tr');tr.className='d';
+      tr.innerHTML=`<td class="c"><input type="checkbox" ${row.on?'checked':''}></td><td><input value="${esc(row.k)}" placeholder="key" ${opts.fixedKey?'readonly':''}></td><td>${row.file&&opts.type?'<input type="file" multiple>':`<input value="${esc(row.v)}" placeholder="value">`}</td>${opts.type?`<td class="s"><select><option value="t" ${!row.file?'selected':''}>Text</option><option value="f" ${row.file?'selected':''}>File</option></select></td>`:''}<td class="x">${opts.fixedKey?'':'✕'}</td>`;
+      const ins=$$('input',tr);
+      ins[0].onchange=e=>{row.on=e.target.checked;opts.change&&opts.change()};
+      ins[1].oninput=e=>{row.k=e.target.value;opts.change&&opts.change()};
+      if(ins[2]){if(ins[2].type==='file')ins[2].onchange=e=>{opts.files&&(opts.files[row.k]=[...e.target.files])};else ins[2].oninput=e=>{row.v=e.target.value;opts.change&&opts.change()}}
+      const sel=$('select',tr);if(sel)sel.onchange=e=>{row.file=e.target.value==='f';draw();opts.change&&opts.change()};
+      const x=$('.x',tr);if(!opts.fixedKey)x.onclick=()=>{rows.splice(i,1);draw();opts.change&&opts.change()};
+      t.appendChild(tr)});
+    if(!opts.fixedKey){const tr=document.createElement('tr');tr.className='d';tr.innerHTML=`<td class="c"></td><td colspan="${opts.type?4:3}"><input placeholder="Add a row…" style="opacity:.7"></td>`;
+      $('input',tr).onfocus=()=>{rows.push({on:true,k:'',v:'',file:false});draw();const l=$$('tr.d',t);$$('input',l[l.length-2])[1]?.focus()};t.appendChild(tr)}};
+  draw();return t;
+}
+function render(){drawTabs();const r=tabs[active];const v=$('#view');
+  if(!r){v.innerHTML='<div class="empty">Pick an endpoint from the collection<br>or sign in first with the button above.</div>';return}
+  v.innerHTML=`<div class="urlbar"><select id="m">${['GET','POST','PUT','DELETE'].map(m=>`<option ${m===r.method?'selected':''}>${m}</option>`).join('')}</select><input id="u" value="${esc(urlText(r))}" aria-label="Request URL" spellcheck="false"><button id="go" class="primary" ${r.sending?'disabled':''}>${r.sending?'Sending…':'Send'}</button></div>
+  <div class="split"><div class="pane ptop"><div class="subtabs" id="st"></div><div class="body" id="sb"></div></div><div class="pane pbot"><div class="subtabs" id="rt"></div><div class="body" id="rb"></div></div></div>`;
+  $('#m').onchange=e=>{r.method=e.target.value;if(r.method==='GET')r.sub=r.sub==='body'?'params':r.sub;render()};
+  $('#u').oninput=e=>{parseUrlText(r,e.target.value);if(r.sub==='params'||r.sub==='path')drawReqBody(r)};
+  $('#u').onkeydown=e=>{if(e.key==='Enter')send(r)};$('#go').onclick=()=>send(r);
+  drawReqTabs(r);drawReqBody(r);drawRes(r);
+}
+function drawReqTabs(r){
+  const cnt={params:r.params.filter(x=>x.on&&x.k).length,headers:r.headers.filter(x=>x.on&&x.k).length};
+  const list=[['params','Params'+(cnt.params?` (${cnt.params})`:'')],...(r.pathVars.length?[['path','Path variables ('+r.pathVars.length+')']]:[]),['auth','Authorization'],['headers','Headers'+(cnt.headers?` (${cnt.headers})`:'')],['body','Body'],['code','cURL']];
+  $('#st').innerHTML=list.map(([k,l])=>`<button data-k="${k}" class="${r.sub===k?'on':''}">${l}</button>`).join('');
+  $$('#st button').forEach(b=>b.onclick=()=>{r.sub=b.dataset.k;drawReqTabs(r);drawReqBody(r)});
+}
+/* ---------- JSON body: raw text or a key / value table ---------- */
+const TYPES=['string','number','boolean','null','json','file'];
+const typeOf=v=>v===null?'null':(typeof v==='object'?'json':typeof v);
+function rowsFromJson(text){
+  const o=JSON.parse(text||'{}');
+  if(o===null||typeof o!=='object'||Array.isArray(o))throw new Error('The table view needs a JSON object at the top level.');
+  return Object.entries(o).map(([k,v])=>{const t=typeOf(v);return {k,t,v:t==='string'?v:t==='null'?'':t==='json'?JSON.stringify(v):String(v)}});
+}
+function jsonFromRows(rows){
+  const o={};
+  rows.filter(x=>x.k).forEach(x=>{let v=x.v;
+    if(x.t==='number'){const n=Number(v);v=String(v).trim()!==''&&!isNaN(n)?n:v}
+    else if(x.t==='boolean')v=String(v).trim().toLowerCase()==='true';
+    else if(x.t==='null')v=null;
+    else if(x.t==='json'){try{v=JSON.parse(v)}catch{}}
+    o[x.k]=v});
+  return JSON.stringify(o,null,2);
+}
+function drawJson(bc,r){
+  const bar=document.createElement('div');bar.className='radio';
+  bar.innerHTML=`<label><input type="radio" name="jv" value="raw" ${r.jsonView!=='table'?'checked':''}>Raw</label><label><input type="radio" name="jv" value="table" ${r.jsonView==='table'?'checked':''}>Key / Value</label>`;
+  const box=document.createElement('div');bc.append(bar,box);
+  const draw=()=>{box.innerHTML='';
+    if(r.jsonView==='table'){
+      let rows;try{rows=rowsFromJson(r.json).concat(r.fileRows.map(f=>({k:f.k,t:'file',v:''})))}catch(e){box.innerHTML=`<div class="b4">${esc(e.message)} Fix it in Raw first.</div>`;return}
+      const t=document.createElement('table');t.className='kv';t.innerHTML='<tr><th>Key</th><th>Value</th><th>Type</th><th></th></tr>';
+      const sync=()=>{r.json=jsonFromRows(rows.filter(x=>x.t!=='file'));r.fileRows=rows.filter(x=>x.t==='file').map(x=>({k:x.k}))};
+      const paint=()=>{$$('tr.d',t).forEach(x=>x.remove());
+        rows.forEach((row,i)=>{const tr=document.createElement('tr');tr.className='d';
+          const valCell=row.t==='boolean'?`<select class="vv"><option ${row.v==='true'?'selected':''}>true</option><option ${row.v!=='true'?'selected':''}>false</option></select>`
+            :row.t==='null'?'<span class="hint" style="padding:0 8px">null</span>'
+            :row.t==='file'?'<input class="ff" type="file" multiple>':`<input class="vv" value="${esc(row.v)}" placeholder="value">`;
+          tr.innerHTML=`<td><input class="kk" value="${esc(row.k)}" placeholder="key"></td><td>${valCell}</td><td class="s"><select class="tt">${TYPES.map(x=>`<option ${x===row.t?'selected':''}>${x}</option>`).join('')}</select></td><td class="x">✕</td>`;
+          $('.kk',tr).oninput=e=>{if(row.t==='file'&&r.files[row.k]){r.files[e.target.value]=r.files[row.k];delete r.files[row.k]}row.k=e.target.value;sync()};
+          const ff=$('.ff',tr);if(ff)ff.onchange=e=>{r.files[row.k]=[...e.target.files]};
+          const vv=$('.vv',tr);if(vv)vv.oninput=vv.onchange=e=>{row.v=e.target.value;sync()};
+          $('.tt',tr).onchange=e=>{row.t=e.target.value;if(row.t==='boolean')row.v=row.v==='true'?'true':'false';if(row.t==='null')row.v='';sync();paint()};
+          $('.x',tr).onclick=()=>{rows.splice(i,1);sync();paint()};t.append(tr)});
+        const add=document.createElement('tr');add.className='d';add.innerHTML='<td colspan="4"><input placeholder="Add a key…" style="opacity:.7"></td>';
+        $('input',add).onfocus=()=>{rows.push({k:'',v:'',t:'string'});paint();const l=$$('tr.d',t);$('input',l[l.length-2]).focus()};t.append(add)};
+      paint();box.append(t);
+    }else{
+      const t=document.createElement('textarea');t.className='raw';t.spellcheck=false;t.value=r.json;t.oninput=e=>r.json=e.target.value;box.append(t);
+      const bt=document.createElement('button');bt.textContent='Beautify';bt.style.marginTop='6px';bt.onclick=()=>{try{r.json=JSON.stringify(JSON.parse(r.json),null,2);t.value=r.json}catch{}};box.append(bt);
+    }};
+  $$('input[name=jv]',bar).forEach(i=>i.onchange=()=>{r.jsonView=i.value;draw()});draw();
+}
+function drawReqBody(r){const b=$('#sb');b.innerHTML='';
+  if(r.sub==='params'){b.append(kvTable(r.params,{change:()=>{$('#u').value=urlText(r);drawReqTabs(r)}}))}
+  else if(r.sub==='path'){b.innerHTML='<div class="hint">Replace the <code>:name</code> segments of the URL.</div>';b.append(kvTable(r.pathVars,{fixedKey:true}))}
+  else if(r.sub==='headers'){b.innerHTML='<div class="hint">Authorization, X-Role-Id and X-Role are added automatically while the token is set.</div>';b.append(kvTable(r.headers,{change:()=>drawReqTabs(r)}))}
+  else if(r.sub==='auth'){b.innerHTML=`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${r.auth?'checked':''} id="au"> Send Bearer token</label><div class="hint">Type: Bearer Token · Token: <code>{{token}}</code> = ${vars.token?esc(vars.token.slice(0,18))+'…':'<i>empty, sign in first</i>'}</div>`;$('#au').onchange=e=>r.auth=e.target.checked}
+  else if(r.sub==='body'){
+    b.innerHTML=`<div class="radio">${[['none','none'],['json','raw (JSON)'],['form','form-data']].map(([k,l])=>`<label><input type="radio" name="bm" value="${k}" ${r.bodyMode===k?'checked':''}>${l}</label>`).join('')}</div><div id="bc"></div>`;
+    const bc=$('#bc');const draw=()=>{bc.innerHTML='';
+      if(r.method==='GET'&&r.bodyMode!=='none')bc.innerHTML='<div class="hint">GET requests send no body.</div>';
+      if(r.bodyMode==='json')drawJson(bc,r);
+      if(r.bodyMode==='form')bc.append(kvTable(r.form,{type:true,files:r.files}));
+      if(r.bodyMode==='none'&&r.method!=='GET')bc.innerHTML='<div class="hint">This request has no body.</div>'};
+    $$('input[name=bm]',b).forEach(i=>i.onchange=()=>{r.bodyMode=i.value;draw()});draw()}
+  else if(r.sub==='code'){b.innerHTML='<div class="ex" style="margin-bottom:8px">'+copyBtn('c1','Copy cURL')+'</div><pre class="code">'+esc(curl(r))+'</pre>';$('.cpy',b).onclick=e=>copyText(curl(r),e.target)}
+}
+function drawRes(r){
+  const x=r.res;const rt=$('#rt'),rb=$('#rb');
+  if(!x){rt.innerHTML='<button class="on">Response</button>';rb.innerHTML='<div class="hint">Click Send to get a response.</div>';return}
+  if(x.error){rt.innerHTML='<button class="on">Response</button>';rb.innerHTML='<pre class="b4">'+esc(x.error)+'</pre>';return}
+  const cls=x.status<300?'b2':x.status<400?'b3':'b4';
+  rt.innerHTML=`<button data-k="body" class="${r.rsub==='body'?'on':''}">Body</button><button data-k="table" class="${r.rsub==='table'?'on':''}">Table</button><button data-k="headers" class="${r.rsub==='headers'?'on':''}">Headers (${x.headers.length})</button><button data-k="request" class="${r.rsub==='request'?'on':''}">Request</button><span class="sp"></span><span class="meta"><span>Status: <span class="badge ${cls}">${x.status} ${esc(x.statusText)}</span></span><span>Time: ${x.ms} ms</span><span>Size: ${x.size>1024?(x.size/1024).toFixed(1)+' KB':x.size+' B'}</span><span title="Last response kept in this browser">${new Date(x.at).toLocaleTimeString()}</span></span>`;
+  $$('#rt button').forEach(b=>b.onclick=()=>{r.rsub=b.dataset.k;drawRes(r)});
+  if(r.rsub==='table')drawTable(r,x,rb);
+  else if(r.rsub==='headers')rb.innerHTML=x.headers.map(([k,v])=>`<div class="hrow"><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('');
+  else if(r.rsub==='request'){rb.innerHTML=`<div class="ex"><span class="hint">${esc(x.method)} ${esc(x.url)}</span>${copyBtn('u','Copy URL')}</div><div class="ex" style="margin-top:8px"><span class="hint">Request body</span>${x.reqBody?copyBtn('b','Copy body'):''}</div>${x.reqBody?'<pre class="code">'+jsonHtml(x.reqBody)+'</pre>':'<div class="hint">No body was sent.</div>'}<div class="ex" style="margin-top:12px"><span class="hint">cURL</span>${copyBtn('c','Copy cURL')}</div><pre class="code">${esc(x.curl||'')}</pre>`;
+  $$('.cpy',rb).forEach(b=>b.onclick=()=>copyText({u:x.url,b:x.reqBody,c:x.curl}[b.dataset.id]||'',b));}
+  else{rb.innerHTML=`<div class="ex" style="margin-bottom:8px"><label><input type="checkbox" id="pp" ${r.rpretty?'checked':''}> Pretty</label><button id="cp">Copy</button></div><pre class="code" id="rj"></pre>`;
+    const show=()=>{$('#rj').innerHTML=r.rpretty?jsonHtml(x.text):esc(x.text)};show();
+    $('#pp').onchange=e=>{r.rpretty=e.target.checked;show()};$('#cp').onclick=e=>copyText(r.rpretty?(()=>{try{return JSON.stringify(JSON.parse(x.text),null,2)}catch{return x.text}})():x.text,e.target)}
+}
+function drawTabs(){
+  $('#tabs').innerHTML=tabs.map((r,i)=>`<div class="tab ${i===active?'on':''}" data-i="${i}"><span class="m ${r.method}">${r.method}</span><span class="t">${esc(r.name)}</span><span class="x" data-x="${i}">✕</span></div>`).join('');
+  $$('#tabs .tab').forEach(t=>t.onclick=e=>{const x=e.target.dataset.x;if(x!==undefined){tabs.splice(+x,1);active=Math.min(active,tabs.length-1);if(+x<active)active--;render();return}active=+t.dataset.i;render();markSide()})
+}
+function open(e){const key=e.method+' '+e.path;let i=tabs.findIndex(t=>t.key===key);if(i<0){tabs.push(newReq(e));i=tabs.length-1}active=i;render();markSide()}
+function markSide(){const k=tabs[active]?.key;$$('.item').forEach(x=>x.classList.toggle('on',x.dataset.key===k))}
+function drawSide(){
+  const tree=$('#tree'),q=$('#q').value.toLowerCase();tree.innerHTML='';
+  if(sideMode==='hist'){
+    if(!history.length){tree.innerHTML='<div class="hint" style="padding:10px">No requests yet.</div>';return}
+    const bar=document.createElement('div');bar.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:4px 8px';
+    bar.innerHTML=`<span class="pill">${history.length} request${history.length===1?'':'s'}</span><button id="clearHist">Clear history</button>`;tree.append(bar);
+    $('#clearHist',bar).onclick=()=>{if(!confirm('Clear all request history and the saved last responses?'))return;
+      history=[];ls.set('history',history);
+      try{Object.keys(localStorage).filter(k=>k.startsWith('res:')).forEach(k=>localStorage.removeItem(k))}catch{}
+      tabs.forEach(t=>{t.res=null});render();drawSide()};
+    history.forEach((h,i)=>{const d=document.createElement('div');d.className='hist';d.innerHTML=`<span class="m ${h.method}">${h.method}</span><span class="u" title="${esc(h.url)}">${esc(h.url.replace(/^https?:\/\/[^/]+/,''))}</span><small class="${h.status<300?'b2':'b4'}">${h.status}</small><span class="hx" title="Remove" style="color:var(--mute);padding:0 4px">✕</span>`;
+      d.onclick=ev=>{if(ev.target.classList.contains('hx')){history.splice(i,1);ls.set('history',history);drawSide();return}
+        const e=endpoints.find(x=>x.method+' '+x.path===h.key);if(e)open(e)};tree.append(d)});return}
+  const groups={};endpoints.forEach(e=>{if(q&&!(e.name+' '+e.folder).toLowerCase().includes(q))return;(groups[e.folder]??=[]).push(e)});
+  Object.entries(groups).forEach(([f,list])=>{
+    const h=document.createElement('div');h.className='folder'+(q||ls.get('open:'+f,false)?' open':'');h.innerHTML=`<span class="car">▶</span>${esc(f.replace(/^\d+\s/,''))} <span class="pill">${list.length}</span>`;
+    const box=document.createElement('div');box.className='items';
+    h.onclick=()=>{h.classList.toggle('open');ls.set('open:'+f,h.classList.contains('open'))};
+    list.forEach(e=>{const it=document.createElement('div');it.className='item';it.dataset.key=e.method+' '+e.path;it.title=e.name;
+      const denied=isDenied(e);if(denied){it.classList.add('deny');it.title=e.name+' · your role has no permission ('+denied+')'}
+      it.innerHTML=`<span class="m ${e.method}">${e.method}</span><span class="n">${esc(e.name.replace(/^\w+ \//,'/'))}</span>${denied?'<span title="No permission">🔒</span>':''}`;it.onclick=()=>open(e);box.append(it)});
+    tree.append(h,box)});
+  markSide();
+}
+
+/* ---------- chrome ---------- */
+$$('.side-tabs button').forEach(b=>b.onclick=()=>{sideMode=b.dataset.st;$$('.side-tabs button').forEach(x=>x.classList.toggle('on',x===b));drawSide()});
+$('#q').oninput=()=>{sideMode='col';drawSide()};
+$('#menu').onclick=()=>$('#aside').classList.toggle('hide');
+$('#vars').onclick=()=>{const t=$('#varTable');t.innerHTML='<tr><th>Variable</th><th>Current value</th></tr>';
+  ['baseUrl','token','role_id','role'].forEach(k=>{const tr=document.createElement('tr');tr.innerHTML=`<td style="padding:6px 8px;width:120px"><code>${k}</code></td><td><input value="${esc(vars[k]||'')}"></td>`;$('input',tr).oninput=e=>{vars[k]=e.target.value;if(k==='baseUrl')ls.set('baseUrlCustom',true);saveVars();who()};t.append(tr)});$('#dlgVars').showModal()};
+$('#varClose').onclick=()=>{$('#dlgVars').close();if(tabs[active])render()};
+$('#login').onclick=()=>{$('#le').textContent='';$('#dlgLogin').showModal();$('#lu').focus()};
+$('#lout').onclick=()=>{Object.assign(vars,{token:'',name:''});access=null;saveVars();who();drawSide();$('#dlgLogin').close()};
+
+/* ---------- permissions of the signed-in user (GET /{role_id}/access) ---------- */
+let access=null,accessTab='summary',accessFilter='all';
+async function loadAccess(){
+  access=null;
+  if(vars.token){
+    try{const res=await fetch(vars.baseUrl.replace(/\/$/,'')+'/'+vars.role_id+'/access',{headers:{Accept:'application/json',Authorization:'Bearer '+vars.token}});
+      const j=await res.json();if(j.success)access=j.data}catch{}
+  }
+  drawSide();
+}
+/* the endpoint of a catalogue row as MobileAccess keys it: "METHOD path" without the {role_id}/ prefix */
+const accessKey=e=>e.method+' '+e.path.replace(/^\{role_id\}\//,'');
+function isDenied(e){
+  if(!access||!e.path.startsWith('{role_id}/'))return '';
+  const r=access.endpoints.find(x=>x.endpoint===accessKey(e));
+  return r&&!r.allowed?(r.needs_action?r.needs_module+' + '+r.needs_action:r.needs_module):'';
+}
+function drawAccess(){
+  const a=access,body=$('#accessBody');
+  $('#accessWho').textContent=a?`${a.role.name} (role ${a.role.id}) · ${a.summary.modules} modules · ${a.summary.actions} actions · ${a.summary.endpoints_allowed} endpoints allowed · ${a.summary.endpoints_denied} denied`:'Sign in to see what your role may use.';
+  const tabs=[['summary','Summary'],['modules','Modules'],['actions','Actions'],['endpoints','Endpoints']];
+  $('#accessTabs').innerHTML=tabs.map(([k,l])=>`<button data-k="${k}" class="${accessTab===k?'on':''}">${l}</button>`).join('');
+  $$('#accessTabs button').forEach(b=>b.onclick=()=>{accessTab=b.dataset.k;drawAccess()});
+  if(!a){body.innerHTML='<div class="hint">Not signed in.</div>';return}
+  const chip=(t,c='')=>`<span style="display:inline-block;margin:2px;padding:2px 8px;border:1px solid var(--line);border-radius:99px;${c}">${esc(t)}</span>`;
+  if(accessTab==='summary'){
+    body.innerHTML=`<div class="hint">Side menu shown in the app</div><div>${a.menu.map(m=>chip(m.label)).join('')}</div>
+      <div class="hint" style="margin-top:12px">Tabs you may open</div><div>${a.tabs.length?a.tabs.map(t=>chip(t)).join(''):'<span class="hint">none</span>'}</div>
+      <p class="hint" style="margin-top:12px">These come from Roles &amp; Permissions. A request your role has no permission for returns 403 "Unauthorized access.". Locked endpoints in the sidebar (🔒) are the denied ones.</p>`;
+  }else if(accessTab==='modules'){
+    body.innerHTML=`<table class="dt"><thead><tr><th>Module</th><th>Slug</th></tr></thead><tbody>${a.modules.map(m=>`<tr><td>${esc(m.name)}</td><td><code>${esc(m.slug)}</code></td></tr>`).join('')}</tbody></table>`;
+  }else if(accessTab==='actions'){
+    const by={};a.actions.forEach(x=>(by[x.module||'other']??=[]).push(x));
+    body.innerHTML=Object.entries(by).map(([m,list])=>`<div class="hint" style="margin-top:8px"><b>${esc(m)}</b></div>${list.map(x=>chip(x.name+' · '+x.slug)).join('')}`).join('')||'<div class="hint">No actions.</div>';
+  }else{
+    const rows=a.endpoints.filter(e=>accessFilter==='all'||(accessFilter==='allowed')===e.allowed);
+    body.innerHTML=`<div class="ex" style="margin-bottom:8px">${['all','allowed','denied'].map(f=>`<label><input type="radio" name="af" value="${f}" ${accessFilter===f?'checked':''}> ${f}</label>`).join('')}<span class="hint">${rows.length} endpoints</span></div>
+      <table class="dt"><thead><tr><th></th><th>Endpoint</th><th>Needs module</th><th>Needs action</th></tr></thead><tbody>${rows.map(e=>`<tr><td style="color:var(${e.allowed?'--ok':'--bad'})">${e.allowed?'✓':'✗'}</td><td><code>${esc(e.endpoint)}</code></td><td>${esc(e.needs_module||'(open)')}</td><td>${esc(e.needs_action||'')}</td></tr>`).join('')}</tbody></table>`;
+    $$('input[name=af]',body).forEach(i=>i.onchange=()=>{accessFilter=i.value;drawAccess()});
+  }
+}
+$('#accessBtn').onclick=async()=>{if(vars.token&&!access)await loadAccess();drawAccess();$('#dlgAccess').showModal()};
+$('#accessClose').onclick=()=>$('#dlgAccess').close();
+$('#lgo').onclick=async()=>{
+  try{const res=await fetch(sub('{{baseUrl}}').replace(/\/$/,'')+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({username:$('#lu').value,password:$('#lp').value,device_name:'api-client'})});
+    const j=await res.json();
+    if(j.success){Object.assign(vars,{token:j.data.token,role_id:String(j.data.user.role_id),role:j.data.user.role,name:j.data.user.name});saveVars();who();loadAccess();$('#dlgLogin').close();$('#lp').value='';if(tabs[active])render();else if(endpoints[0])openFirst()}
+    else $('#le').textContent=j.message||'Sign in failed'}catch(e){$('#le').textContent='Could not reach the server: '+e.message}};
+$('#lp').onkeydown=e=>{if(e.key==='Enter')$('#lgo').click()};
+function openFirst(){const e=endpoints.find(x=>x.path==='{role_id}/dashboard');if(e)open(e)}
+
+(async()=>{who();
+  try{const res=await fetch(vars.baseUrl.replace(/\/$/,'')+'/collection/routes',{headers:{Accept:'application/json'}});const j=await res.json();if(!j.data||!j.data.endpoints)throw new Error('HTTP '+res.status+' from '+vars.baseUrl+'. Open Variables and fix baseUrl.');endpoints=j.data.endpoints}
+  catch(e){$('#tree').innerHTML='<div class="hint" style="padding:10px">Could not load the collection: '+esc(e.message)+'</div>';return}
+  drawSide();
+  loadAccess();
+  const login=endpoints.find(x=>x.path==='auth/login');if(login)open(login);
+})();
+</script>
+</body>
+</html>

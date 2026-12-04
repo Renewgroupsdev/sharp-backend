@@ -43,8 +43,19 @@ class AvatarStore
         }
     }
 
+    /**
+     * The link of a picture. Built from the address the request came in on (host, https, folder such as /sharp/backend), so it
+     * loads whichever way the app is opened; APP_URL is only the fallback outside a web request.
+     */
     public static function url(?string $path): ?string
     {
-        return $path ? Storage::disk('public')->url($path) : null;
+        if (! $path) {
+            return null;
+        }
+        if (! app()->runningInConsole() && request()) {
+            return rtrim(request()->getSchemeAndHttpHost().request()->getBasePath(), '/').'/storage/'.ltrim($path, '/');
+        }
+
+        return Storage::disk('public')->url($path);
     }
 }

@@ -28,9 +28,13 @@ class AnalyticsService
 
     private int $months;
 
+    /** False for everyone but a Super Admin: their headcount and their log entries are left out. */
+    private bool $withSuperAdmin = true;
+
     /** @return array<string, mixed> */
-    public function report(int $months = 6): array
+    public function report(int $months = 6, bool $withSuperAdmin = true): array
     {
+        $this->withSuperAdmin = $withSuperAdmin;
         $this->months = max(1, min($months, 12));
         $this->to = now();
         $this->from = now()->startOfMonth()->subMonths($this->months - 1);
@@ -209,11 +213,16 @@ class AnalyticsService
             Role::Admin->value => 'Admins', Role::SuperAdmin->value => 'Super Admins', Role::Trainer->value => 'Trainers',
             Role::Member->value => 'Members', Role::Institution->value => 'Institutions',
         ];
-        $counts = DB::table('users')->selectRaw('role, COUNT(*) AS n')->groupBy('role')->pluck('n', 'role');
+        if (! $this->withSuperAdmin) {
+            unset($labels[Role::SuperAdmin->value]);
+        }
+        $counts = DB::table('users')->selectRaw('role, COUNT(*) AS n')->groupBy('role')
+            ->when(! $this->withSuperAdmin, fn ($q) => $q->where('role', '!=', Role::SuperAdmin->value))->pluck('n', 'role');
         $roles = collect($labels)->map(fn ($label, $role) => ['label' => $label, 'value' => (int) ($counts[$role] ?? 0)])
             ->filter(fn ($r) => $r['value'] > 0)->sortByDesc('value')->values()->all();
 
         $byMonth = DB::table('users')->where('created_at', '>=', $this->from)
+            ->when(! $this->withSuperAdmin, fn ($q) => $q->where('role', '!=', Role::SuperAdmin->value))
             ->selectRaw("to_char(created_at, 'YYYY-MM') AS m, COUNT(*) AS n")->groupBy('m')->pluck('n', 'm');
 
         return [
@@ -428,6 +437,7 @@ class AnalyticsService
     private function logs(): array
     {
         $recent = DB::table('audit_logs')->leftJoin('users', 'users.id', '=', 'audit_logs.actor_id')
+            ->when(! $this->withSuperAdmin, fn ($q) => $q->where(fn ($w) => $w->whereNull('users.role')->orWhere('users.role', '!=', Role::SuperAdmin->value)))
             ->orderByDesc('audit_logs.created_at')->orderByDesc('audit_logs.id')->limit(5)
             ->get(['audit_logs.action', 'users.name AS who', 'audit_logs.created_at AS at'])
             ->map(fn ($r) => [
@@ -440,6 +450,8 @@ class AnalyticsService
 
         // Heatmap: weekday (Mon..Sun) x two-hour slot, counting actions in the selected range.
         $rows = DB::table('audit_logs')->where('created_at', '>=', $this->from)
+            ->when(! $this->withSuperAdmin, fn ($q) => $q->where(fn ($w) => $w->whereNull('actor_id')
+                ->orWhereNotIn('actor_id', DB::table('users')->where('role', Role::SuperAdmin->value)->select('id'))))
             ->selectRaw('EXTRACT(ISODOW FROM created_at)::int AS dow, (EXTRACT(HOUR FROM created_at)::int / 2) AS slot, COUNT(*) AS n')
             ->groupBy('dow', 'slot')->get();
         $grid = array_fill(0, 7, array_fill(0, 12, 0));

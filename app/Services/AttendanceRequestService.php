@@ -41,6 +41,9 @@ class AttendanceRequestService
             ->with(self::WITH)
             ->when($actor->role === Role::Student, fn (Builder $q) => $q->where('student_id', $actor->id))
             ->when($actor->role === Role::Mentor, fn (Builder $q) => $q->whereHas('student', fn (Builder $s) => $s->whereIn('batch_id', StudentScope::batchIds($actor))))
+            ->when($actor->role === Role::Institution, fn (Builder $q) => $q->whereHas('student', fn (Builder $s) => $s->where('college_id', $actor->college_id ?? 0)))
+            // Any other role the permissions let in (for example a Member) has no scope here, so sees nothing.
+            ->when(! in_array($actor->role, [...Role::staff(), Role::Mentor, Role::Institution, Role::Student], true), fn (Builder $q) => $q->whereRaw('1 = 0'))
             ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
             ->when(! empty($filters['requested_status']), fn (Builder $q) => $q->where('requested_status', $filters['requested_status']))
             ->when(! empty($filters['date']), fn (Builder $q) => $q->whereDate('att_date', $filters['date']))

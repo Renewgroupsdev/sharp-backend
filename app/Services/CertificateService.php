@@ -7,6 +7,7 @@ use App\Enums\CertificateStatus;
 use App\Enums\Role;
 use App\Models\Certificate;
 use App\Models\CertificateSetting;
+use App\Support\BrandStore;
 use App\Models\Course;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -143,7 +144,7 @@ class CertificateService
                 'score' => $metrics['score'],
                 'attendance' => $metrics['attendance'],
                 'eligibility_override' => ! $metrics['ok'],
-                'design' => $this->designFor($certificate, $settings),
+                'design' => $this->frozenDesign($certificate, $settings),
             ]);
         });
 
@@ -278,6 +279,20 @@ class CertificateService
         return $m;
     }
 
+    /**
+     * What an issued certificate keeps: the design above, plus a permanent copy of the system logo when it shows the default
+     * logo, so a later logo change never alters it.
+     */
+    private function frozenDesign(Certificate $c, CertificateSetting $settings): array
+    {
+        $design = $this->designFor($c, $settings);
+        if (($design['show_logo'] ?? true) && empty($design['logo_image']) && ($ref = BrandStore::freezeLogo())) {
+            $design['logo_ref'] = $ref;
+        }
+
+        return $design;
+    }
+
     /** The programme design with this certificate's own wording and signature laid over it. */
     private function designFor(Certificate $c, CertificateSetting $settings): array
     {
@@ -312,7 +327,7 @@ class CertificateService
         if (array_key_exists('design', $data)) {
             $base = $settings->design();
             $changed = collect($data['design'] ?? [])
-                ->only(['template', 'type', 'title', 'body', 'accent', 'signature_name', 'signature_role', 'signature_image', 'show_profile', 'show_qr', 'show_logo', 'logo_position', 'logo_image', 'logos'])
+                ->only(CertificateSetting::DESIGN_FIELDS)
                 ->map(fn ($v) => $v === '' ? null : $v)
                 ->filter(fn ($v, $k) => $v !== ($base[$k] ?? null))
                 ->all();

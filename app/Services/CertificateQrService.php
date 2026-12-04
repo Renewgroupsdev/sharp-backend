@@ -56,6 +56,15 @@ class CertificateQrService
         })->all();
     }
 
+    /** The QR token of one student and course, created on first use. This is what the QR printed on a certificate holds. */
+    public function tokenFor(int $userId, int $courseId): string
+    {
+        $where = ['user_id' => $userId, 'course_id' => $courseId];
+        DB::table('certificate_qr_codes')->insertOrIgnore($where + ['token' => Str::random(32), 'created_at' => now(), 'updated_at' => now()]);
+
+        return (string) DB::table('certificate_qr_codes')->where($where)->value('token');
+    }
+
     /**
      * What the public page shows for a scanned token, or null when the token is unknown.
      *
@@ -84,10 +93,11 @@ class CertificateQrService
                 'course' => $course->title,
                 'score' => $cert->score,
                 'number' => $cert->number,
+                'qr_token' => $token,
                 'issued_at' => $cert->issued_at,
                 'issue_date' => $cert->issue_date?->toDateString(),
                 'photo' => AvatarStore::url($student->avatar_url),
-                'design' => $cert->design,
+                'design' => \App\Support\BrandStore::withLogoUrl($cert->design),
             ];
         } elseif ($standing['status'] === 'completed') {
             // Finished the course (100%) but the programme office has not verified and issued the certificate yet: nothing to show.

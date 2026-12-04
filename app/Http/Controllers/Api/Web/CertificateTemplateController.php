@@ -47,7 +47,7 @@ class CertificateTemplateController extends ApiController
     /** @return array<string, mixed> */
     private function validated(Request $request, ?CertificateTemplate $template = null): array
     {
-        $data = $request->validate([
+        $data = $request->validate(CertificateSetting::designRules('design.') + [
             'name' => ['required', 'string', 'max:80', Rule::unique('certificate_templates', 'name')->ignore($template?->id)],
             'description' => ['nullable', 'string', 'max:200'],
             'design' => ['required', 'array'],
@@ -55,21 +55,10 @@ class CertificateTemplateController extends ApiController
             'design.type' => ['required', Rule::in(CertificateSetting::TYPES)],
             'design.title' => ['required', 'string', 'max:120'],
             'design.body' => ['required', 'string', 'max:1000'],
-            'design.accent' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'design.show_profile' => ['required', 'boolean'],
             'design.show_qr' => ['required', 'boolean'],
-            'design.show_logo' => ['sometimes', 'boolean'],
-            'design.logo_image' => ['sometimes', 'nullable', 'string', 'max:200000', 'regex:/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/'],
-            'design.logos' => ['sometimes', 'array', 'max:4'],
-            'design.logos.*.image' => ['required', 'string', 'max:200000', 'regex:/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/'],
-            'design.logos.*.position' => ['required', Rule::in(CertificateSetting::LOGO_POSITIONS)],
-            'design.logo_position' => ['sometimes', Rule::in(CertificateSetting::LOGO_POSITIONS)],
-            'design.signature_name' => ['nullable', 'string', 'max:80'],
-            'design.signature_role' => ['nullable', 'string', 'max:80'],
-            // PNG / JPEG only (an SVG could carry script); about 150 KB once encoded.
-            'design.signature_image' => ['nullable', 'string', 'max:200000', 'regex:/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/'],
         ]);
-        $data['design'] = collect($data['design'])->only(['template', 'type', 'title', 'body', 'accent', 'show_profile', 'show_qr', 'show_logo', 'logo_position', 'logo_image', 'logos', 'signature_name', 'signature_role', 'signature_image'])->all();
+        $data['design'] = collect($data['design'])->only(CertificateSetting::DESIGN_FIELDS)->all();
 
         return $data;
     }

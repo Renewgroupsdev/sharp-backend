@@ -25,13 +25,18 @@ class AuditLogController extends ApiController
         $publicId = (string) $request->query('user', '');
         $person = $publicId !== '' ? User::where('public_id', $publicId)->first() : null;
         $ids = $this->visibleUserIds($actor);
+        $hideSuper = ! Role::seesSuperAdmin($actor);
 
         if ($publicId !== '') {
-            abort_unless($person, 404, 'User not found.');
+            abort_unless($person && ! ($hideSuper && $person->role === Role::SuperAdmin), 404, 'User not found.');
             abort_unless($ids === null || $ids->clone()->where('id', $person->id)->exists(), 403, 'You can only view the activity of yourself and your own students.');
         }
 
+        $superIds = User::where('role', Role::SuperAdmin->value); // Super Admin activity, and what was done to them, stays hidden from everyone else
         $entries = AuditLog::with('actor:id,name,role')
+            ->when($hideSuper, fn ($q) => $q
+                ->where(fn ($w) => $w->whereNull('actor_id')->orWhereNotIn('actor_id', $superIds->clone()->select('id')))
+                ->where(fn ($w) => $w->whereNull('target')->orWhereNotIn('target', $superIds->clone()->select('public_id'))))
             ->when($person, fn ($q) => $q->where(fn ($w) => $w->where('target', $person->public_id)->orWhere('actor_id', $person->id)))
             ->when(! $person && $ids !== null, fn ($q) => $q->where(fn ($w) => $w
                 ->whereIn('actor_id', $ids->clone()->select('id'))
