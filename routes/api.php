@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Every role signs in here; per-route role middleware and policies decide access.
 */
+// Mobile app testing routes url - http://localhost:8000/api/mobile/tester
 
 Route::prefix('mobile')->name('mobile.')->group(function () {
     Route::prefix('auth')->group(function () {

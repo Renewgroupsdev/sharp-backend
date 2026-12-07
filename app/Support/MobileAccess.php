@@ -55,6 +55,8 @@ final class MobileAccess
             'GET certificates' => ['a_certs_list'], 'GET certificates/{id}' => ['a_certs_list'],
             'POST certificates/{id}/approve' => ['a_certs_list', 'a_certs_list.issue'],
             'POST certificates/{id}/reject' => ['a_certs_list', 'a_certs_list.reject'],
+            'GET certificates/mine' => ['a_certs_list'],
+            'POST certificates/{id}/review' => ['a_certs_review', 'a_certs_review.approve|a_certs_review.return'],
             'POST certificates/{id}/cancel' => ['a_certs_list', 'a_certs_list.cancel'],
             'GET certificates/{id}/download' => ['a_certs_list', 'a_certs_list.download'],
             'DELETE certificates/{id}' => ['a_certs_list', 'a_certs_list.reject'],

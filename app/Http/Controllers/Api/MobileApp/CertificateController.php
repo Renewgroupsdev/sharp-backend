@@ -9,11 +9,13 @@ use App\Models\Certificate;
 use App\Models\CertificateSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\CertificateQrService;
 use App\Services\CertificateService;
 use App\Services\PermissionTree;
 use App\Support\CertificateLinks;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Throwable;
@@ -46,8 +48,9 @@ class CertificateController extends MobileAppController
                 'course' => ['nullable', 'regex:/^(all|\d+)$/'],
             ], ['status.in' => 'status must be pending, issued, rejected or cancelled.']);
 
-            $all = $this->certificates->list($actor, ['course_id' => $this->filterValue($request, 'course')]);
+            $all = $this->scoped($actor, ['course_id' => $this->filterValue($request, 'course')]);
             $status = $this->filterValue($request, 'status');
+            $this->primeAvatars($all);
             $rows = $all->when($status, fn (Collection $c, $v) => $c->filter(fn (Certificate $x) => $this->key($x) === $v));
             $count = fn (string $s) => $all->filter(fn (Certificate $x) => $this->key($x) === $s)->count();
 
@@ -98,7 +101,6 @@ class CertificateController extends MobileAppController
 
             match ($certificate->status) {
                 CertificateStatus::Issued => throw MobileApiException::conflict('This certificate is already approved and issued.'),
-                CertificateStatus::Rejected => throw MobileApiException::conflict('This certificate was rejected. It cannot be approved.'),
                 CertificateStatus::Cancelled => throw MobileApiException::conflict('A cancelled certificate cannot be approved again.'),
                 default => null,
             };
@@ -214,6 +216,24 @@ class CertificateController extends MobileAppController
         }
     }
 
+    /** The preview image behind the signed `image_url` (public route: the signature is the permission). */
+    public function previewFile(string $id): Response
+    {
+        try {
+            $c = Certificate::with(['student', 'course'])->findOrFail($id);
+            // The same certificate the list shows: with its live score and design, which the service attaches per student.
+            $c = $this->certificates->forStudent($c->student)->firstWhere('id', $c->id) ?? $c;
+            $svg = base64_decode(substr($this->preview($c)['image'], strlen('data:image/svg+xml;base64,')));
+
+            return response($svg, 200, ['Content-Type' => 'image/svg+xml; charset=utf-8', 'Cache-Control' => 'private, max-age=300']);
+        } catch (Throwable $e) {
+            if (! $e instanceof ModelNotFoundException) {
+                Log::error('Certificate image failed: '.$e->getMessage());
+            }
+
+            return response('Certificate not found.', 404, ['Content-Type' => 'text/plain; charset=utf-8']);
+        }
+    }
     /** A complete, self-contained page for one issued certificate. */
     private function page(Certificate $c): string
     {
@@ -238,6 +258,157 @@ class CertificateController extends MobileAppController
             .'<div class="meta"><span>Certificate no. '.e($c->number).'</span><span>Verify: '.e(CertificateLinks::verify($c->number)).'</span></div></div></body></html>';
     }
 
+    /** The mentor's recommendation: approve it, or return it with a note. It never issues anything; staff do that. */
+    public function review(Request $request, string $role_id, string $id): JsonResponse
+    {
+        return $this->write(function () use ($request, $id) {
+            $actor = $this->actor($request);
+            if (! $actor->hasRole(Role::SuperAdmin, Role::Admin, Role::Mentor)) {
+                throw MobileApiException::forbidden();
+            }
+            $data = $this->validate($request, [
+                'decision' => ['required', Rule::in(['approved', 'returned'])],
+                'note' => [Rule::requiredIf($request->input('decision') === 'returned'), 'nullable', 'string', 'min:3', 'max:255'],
+            ], ['decision.in' => 'decision must be approved or returned.', 'note.required' => 'Say why you are returning it.']);
+            $certificate = Certificate::query()->findOrFail($id);
+
+            if ($certificate->status !== CertificateStatus::Pending) {
+                throw MobileApiException::conflict('Only a certificate that is still pending can be reviewed.');
+            }
+
+            $reviewed = $this->certificates->review($actor, $certificate, $data['decision'], $data['note'] ?? null);
+
+            return $this->success(['item' => $this->item($actor, $reviewed)], $data['decision'] === 'approved' ? 'Approved.' : 'Returned.');
+        });
+    }
+
+    /**
+     * The signed-in student's certificates, one card per course (the student page of the web portal): the certificate if there is
+     * one, how far the course is, the course QR, and the note shown for a certificate that is not issued.
+     */
+    public function mine(Request $request, string $role_id): JsonResponse
+    {
+        return $this->read(function () use ($request) {
+            $actor = $this->actor($request);
+            if ($actor->role !== Role::Student) {
+                throw MobileApiException::forbidden('Only a student has certificates of their own.');
+            }
+
+            $certs = $this->certificates->forStudent($actor);
+            $this->primeAvatars($certs);
+            $qrs = collect(app(CertificateQrService::class)->forStudent($actor));
+            $pick = fn (int $courseId) => $certs->first(fn (Certificate $c) => $c->course_id === $courseId && $c->status === CertificateStatus::Issued)
+                ?? $certs->first(fn (Certificate $c) => $c->course_id === $courseId);
+
+            $card = function (int $courseId, string $course, ?array $qr, int $progress, bool $done) use ($actor, $pick) {
+                $cert = $pick($courseId);
+
+                return [
+                    'course_id' => (string) $courseId,
+                    'course' => $course,
+                    'progress' => $progress,
+                    'done' => $done,
+                    'status' => $cert ? ['text' => $cert->status->value, 'tone' => match ($cert->status) {
+                        CertificateStatus::Issued => 'green', CertificateStatus::Pending => 'amber', default => 'grey',
+                    }] : ['text' => 'Not issued', 'tone' => ''],
+                    'note' => $cert ? (self::STUDENT_NOTES[$cert->status->value] ?? '') : '',
+                    'certificate' => $cert ? $this->item($actor, $cert) : null,
+                    'qr' => $qr ? [
+                        'token' => $qr['token'],
+                        'url' => CertificateLinks::scan($qr['token']),
+                        'status' => $qr['status'],
+                        'status_label' => match ($qr['status']) {
+                            'issued' => 'Certificate issued', 'completed' => 'Completed · awaiting verification',
+                            'cancelled' => 'Certificate cancelled', default => 'In progress · '.$qr['progress'].'%',
+                        },
+                        'number' => $qr['number'],
+                        'issued_at' => $qr['issued_at'] ? \Illuminate\Support\Carbon::parse($qr['issued_at'])->toIso8601String() : null,
+                    ] : null,
+                ];
+            };
+
+            $items = $qrs->map(fn (array $q) => $card((int) $q['course_id'], $q['course'], $q, (int) $q['progress'], $q['status'] !== 'in_progress'));
+            $seen = $qrs->pluck('course_id')->map(fn ($i) => (int) $i)->all();
+            $extra = $certs->filter(fn (Certificate $c) => ! in_array($c->course_id, $seen, true) && $pick($c->course_id)?->is($c))
+                ->map(fn (Certificate $c) => $card($c->course_id, $c->course->title, null, 100, true));
+
+            return $this->success([
+                'items' => $items->concat($extra)->values()->all(),
+                'stats' => [$this->stat('issued', 'Issued', $certs->where('status', CertificateStatus::Issued)->count(), 'check', 'green')],
+            ]);
+        });
+    }
+
+    private const STUDENT_NOTES = [
+        'Pending' => 'In review. Your certificate is issued once the programme office approves it.',
+        'Rejected' => 'This certificate was not issued. Contact the programme office if you think this is a mistake.',
+        'Cancelled' => 'This certificate was cancelled and no longer verifies as valid. Contact the programme office.',
+    ];
+
+    /** @var array<int, ?string> user id => picture path, loaded once for a whole list */
+    private array $avatars = [];
+
+    /** One query for every student's picture on the list (the certificate's own student relation does not carry it). */
+    private function primeAvatars(Collection $certificates): void
+    {
+        $ids = $certificates->pluck('user_id')->unique()->diff(array_keys($this->avatars))->values()->all();
+        if ($ids) {
+            foreach (DB::table('users')->whereIn('id', $ids)->pluck('avatar_url', 'id') as $uid => $path) {
+                $this->avatars[(int) $uid] = $path;
+            }
+            foreach ($ids as $uid) {
+                $this->avatars[(int) $uid] ??= null;
+            }
+        }
+    }
+
+    /**
+     * What the web portal's certificate list shows beyond the basics: the student's photo, org and batch, the marks line, the
+     * "below min / override / edited" flags, who reviewed it, and why a cancelled one was cancelled. Students do not get the
+     * eligibility or mentor fields, as on the web.
+     */
+    private function webColumns(User $actor, Certificate $c): array
+    {
+        $this->primeAvatars(collect([$c]));
+        $m = $c->getAttribute('metrics') ?? [];
+        $issued = $c->issued_at !== null;
+        $score = $issued ? $c->score : ($m['score'] ?? null);
+        $attendance = $issued ? $c->attendance : ($m['attendance'] ?? null);
+        $pct = fn (?int $v) => $v === null ? '—' : $v.'%';
+        $edited = $c->score_override !== null || $c->design_override !== null || $c->issue_date !== null || $c->min_attendance_override !== null;
+        $below = $m && ! ($m['ok'] ?? true) && $c->status === CertificateStatus::Pending;
+
+        $out = [
+            'course_id' => (string) $c->course_id,
+            'org' => $c->student->org,
+            'batch' => $c->student->batch?->name,
+            'photo' => \App\Support\AvatarStore::url($this->avatars[$c->user_id] ?? null),
+            'marks' => $pct($score).' · '.$pct($attendance)
+                .($edited && ! $issued ? ' · edited' : '')
+                .($c->eligibility_override ? ' · override' : ($below ? ' · below min' : '')),
+            'issue_date' => $c->issue_date?->toDateString(),
+            'cancelled_on' => $c->cancelled_at?->toIso8601String(),
+            'cancel_reason' => $c->cancel_reason,
+            'cancel_note' => $c->cancel_note,
+            'qr_token' => $c->number ? app(CertificateQrService::class)->tokenFor($c->user_id, $c->course_id) : null,
+        ];
+        if ($actor->role === Role::Student) {
+            return $out;
+        }
+
+        return $out + [
+            'eligibility' => $m ? ['ok' => (bool) $m['ok'], 'min_attendance' => $m['min_attendance'], 'min_score' => $m['min_score']] : null,
+            'override' => (bool) $c->eligibility_override,
+            'score_live' => $c->getAttribute('score_live'),
+            'edited' => $edited,
+            'mentor' => [
+                'decision' => $c->mentor_decision,
+                'note' => $c->mentor_note,
+                'by' => $c->mentorReviewer?->name,
+                'at' => $c->mentor_reviewed_at?->toIso8601String(),
+            ],
+        ];
+    }
     public function destroy(Request $request, string $role_id, string $id): JsonResponse
     {
         return $this->write(function () use ($request, $id) {
@@ -272,7 +443,7 @@ class CertificateController extends MobileAppController
 
     private function allowView(User $user): void
     {
-        if (! $user->hasRole(Role::SuperAdmin, Role::Admin, Role::Ob, Role::Mentor, Role::Institution) || ! $this->tree->allows($user->role->value, 'a_certs_list')) {
+        if (! $user->hasRole(Role::SuperAdmin, Role::Admin, Role::Ob, Role::Mentor, Role::Institution, Role::Student) || ! $this->tree->allows($user->role->value, 'a_certs_list')) {
             throw MobileApiException::forbidden();
         }
     }
@@ -296,10 +467,21 @@ class CertificateController extends MobileAppController
         return $this->canDecide($user, 'a_certs_list.reject');
     }
 
+    /** The certificates the caller may see: a student's own, a mentor's batches, an institution's college, everything for staff. */
+    private function scoped(User $actor, array $filters): Collection
+    {
+        if ($actor->role === Role::Student) {
+            return $this->certificates->forStudent($actor)
+                ->when(! empty($filters['course_id']), fn (Collection $c) => $c->where('course_id', (int) $filters['course_id']))->values();
+        }
+
+        return $this->certificates->list($actor, $filters);
+    }
+
     /** One certificate inside the caller's scope (a mentor's batches, an institution's college); outside it is a 404. */
     private function find(User $actor, string $id): Certificate
     {
-        return $this->certificates->list($actor, [])->firstWhere('id', (int) $id)
+        return $this->scoped($actor, [])->firstWhere('id', (int) $id)
             ?? throw MobileApiException::notFound('Certificate not found.');
     }
 
@@ -317,6 +499,11 @@ class CertificateController extends MobileAppController
                 'view',
                 $this->tree->allows($actor->role->value, 'a_certs_list.download') ? 'download' : null,
                 $this->canDecide($actor, 'a_certs_list.cancel') ? 'cancel' : null,
+            ])),
+            CertificateStatus::Rejected => array_values(array_filter([
+                'preview',
+                $this->canDecide($actor, 'a_certs_list.issue') ? 'approve' : null,
+                $this->canDelete($actor) ? 'delete' : null,
             ])),
             default => array_values(array_filter(['view', $this->canDelete($actor) ? 'delete' : null])),
         };
@@ -339,14 +526,15 @@ class CertificateController extends MobileAppController
             'status_label' => $c->status->value,
             'number' => $c->number,
             'issued_on' => $c->issued_at?->toDateString(),
+            'preview' => $this->preview($c, false),
             'actions' => $this->actions($actor, $c),
-        ];
+        ] + $this->webColumns($actor, $c);
     }
 
     /** The certificate wording with its placeholders filled, and the text its QR code holds. */
-    private function preview(Certificate $c): array
+    private function preview(Certificate $c, bool $inline = true): array
     {
-        $design = $c->design ?? $c->getAttribute('live_design') ?? [];
+        $design = $c->design ?? $c->getAttribute('live_design') ?? CertificateSetting::current()->design();
         $score = $c->issued_at ? $c->score : ($c->getAttribute('metrics')['score'] ?? null);
         $date = ($c->issue_date ?? $c->issued_at ?? now())->format('d M Y');
         $body = strtr(e($design['body'] ?? ''), [
@@ -363,6 +551,9 @@ class CertificateController extends MobileAppController
                 .'<p>'.$body.'</p>'
                 .($c->number ? '<p>No. '.e($c->number).'</p>' : '')
                 .'<p>'.e($design['signature_name'] ?? '').'<br>'.e($design['signature_role'] ?? '').'</p></div>',
+            // The certificate as an image (SVG, A4 landscape) the app can show directly as an <Image> source.
+            'image_url' => URL::temporarySignedRoute('mobile_app.certificate-image', now()->addHours(self::LINK_HOURS), ['id' => $c->id]),
+        ] + ($inline ? ['image' => 'data:image/svg+xml;base64,'.base64_encode(\App\Support\CertificateImage::svg($c, $design))] : []) + [
             // Like the web portal: the QR opens the certificate page by its token, and falls back to the check-by-number page.
             'qr' => ['text' => $c->number ? CertificateLinks::scan(app(\App\Services\CertificateQrService::class)->tokenFor($c->user_id, $c->course_id)) : null],
         ];

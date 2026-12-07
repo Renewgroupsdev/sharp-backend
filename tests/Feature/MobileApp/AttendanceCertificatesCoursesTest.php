@@ -66,7 +66,7 @@ class AttendanceCertificatesCoursesTest extends TestCase
             ->assertStatus(422)->assertJsonPath('code', 'VALIDATION_ERROR')->assertJsonStructure(['errors' => ['ids', 'status']]);
 
         $this->getJson($this->url($this->student, 'attendance/reports'))->assertForbidden();
-        $this->getJson($this->url($this->student, 'certificates'))->assertForbidden();
+        $this->getJson($this->url($this->student, 'certificates'))->assertOk(); // a student sees their own certificates only (see the student test below)
         $this->getJson('/api/mobile/'.MobileRoleId::of(Role::Mentor).'/certificates')->assertForbidden()->assertJsonPath('code', 'ROLE_MISMATCH');
     }
 
@@ -121,6 +121,89 @@ class AttendanceCertificatesCoursesTest extends TestCase
         $this->get($link['url'])->assertStatus(410);
     }
 
+    public function test_the_list_preview_has_a_signed_image_url_and_the_detail_has_the_data_image(): void
+    {
+        $certificate = Certificate::create(['user_id' => $this->student->id, 'course_id' => $this->course->id]);
+
+        $preview = $this->getJson($this->url($this->admin, 'certificates'))->assertOk()->json('data.items.0.preview');
+        $this->assertArrayNotHasKey('image', $preview, 'The list stays light: a link, not the image itself.');
+        $this->assertStringContainsString('signature=', $preview['image_url']);
+
+        $this->app['auth']->forgetGuards();
+        $res = $this->get($preview['image_url'])->assertOk()->assertHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        $this->assertNotFalse(simplexml_load_string($res->getContent()), 'Not valid SVG.');
+        $this->assertStringContainsString($this->student->name, $res->getContent());
+        $this->get(preg_replace('/signature=[^&]+/', 'signature=bad', $preview['image_url']))->assertStatus(403);
+
+        $detail = $this->getJson($this->url($this->admin, "certificates/{$certificate->id}"))->assertOk()->json('data.preview');
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $detail['image']);
+        $this->assertNotEmpty($detail['image_url']);
+    }
+    public function test_the_list_carries_the_web_columns_and_flags(): void
+    {
+        $this->student->update(['org' => 'ABC College']);
+        $certificate = Certificate::create(['user_id' => $this->student->id, 'course_id' => $this->course->id]);
+
+        $row = $this->getJson($this->url($this->admin, 'certificates'))->assertOk()->json('data.items.0');
+        $this->assertSame((string) $this->course->id, $row['course_id']);
+        $this->assertSame('ABC College', $row['org']);
+        $this->assertSame('Batch 1', $row['batch']);
+        $this->assertMatchesRegularExpression('/^(—|\d+%) · (—|\d+%)/', $row['marks']);
+        foreach (['photo', 'issue_date', 'cancel_reason', 'cancel_note', 'eligibility', 'override', 'edited', 'score_live', 'mentor'] as $key) {
+            $this->assertArrayHasKey($key, $row);
+        }
+        $this->assertNull($row['mentor']['decision']);
+
+        // A rejected certificate can be issued again, as on the web.
+        $this->postJson($this->url($this->admin, "certificates/{$certificate->id}/reject"), ['reason' => 'Not yet'])->assertOk();
+        $this->getJson($this->url($this->admin, 'certificates'))->assertJsonPath('data.items.0.actions', ['preview', 'approve', 'delete']);
+        $this->postJson($this->url($this->admin, "certificates/{$certificate->id}/approve"), ['override' => true])->assertOk()->assertJsonPath('data.item.status', 'issued');
+    }
+
+    public function test_a_mentor_reviews_but_never_issues(): void
+    {
+        $mentor = User::factory()->role(Role::Mentor)->create(['name' => 'Mentor A']);
+        $this->course->update(['mentors' => ['Mentor A']]); // a mentor owns the batches of the courses that list them
+        $certificate = Certificate::create(['user_id' => $this->student->id, 'course_id' => $this->course->id]);
+
+        $this->postJson($this->url($mentor, "certificates/{$certificate->id}/review"), ['decision' => 'returned'])->assertStatus(422)->assertJsonStructure(['errors' => ['note']]);
+        $this->postJson($this->url($mentor, "certificates/{$certificate->id}/review"), ['decision' => 'approved'])->assertOk()
+            ->assertJsonPath('data.item.mentor.decision', 'approved')->assertJsonPath('data.item.status', 'pending');
+        $this->postJson($this->url($mentor, "certificates/{$certificate->id}/approve"), [])->assertStatus(403);
+
+        $this->postJson($this->url($this->admin, "certificates/{$certificate->id}/approve"), ['override' => true])->assertOk();
+        $this->postJson($this->url($mentor, "certificates/{$certificate->id}/review"), ['decision' => 'approved'])->assertStatus(409);
+    }
+
+    public function test_a_student_sees_a_card_per_course_with_the_qr(): void
+    {
+        $certificate = Certificate::create(['user_id' => $this->student->id, 'course_id' => $this->course->id]);
+
+        $card = $this->getJson($this->url($this->student, 'certificates/mine'))->assertOk()->json('data.items.0');
+        $this->assertSame('Communication', $card['course']);
+        $this->assertSame('Pending', $card['status']['text']);
+        $this->assertStringContainsString('In review', $card['note']);
+        $this->assertSame($certificate->id, (int) $card['certificate']['id']);
+        $this->assertArrayNotHasKey('eligibility', $card['certificate'], 'Students do not see eligibility.');
+        $this->assertStringStartsWith(config('sharp.frontend_url').'/certificate/', $card['qr']['url']);
+
+        $this->getJson($this->url($this->admin, 'certificates/mine'))->assertStatus(403);
+    }
+    public function test_a_student_lists_and_opens_only_their_own_certificates(): void
+    {
+        $other = User::factory()->create(['name' => 'Someone Else', 'batch_id' => $this->batch->id]);
+        $mine = Certificate::create(['user_id' => $this->student->id, 'course_id' => $this->course->id]);
+        $theirs = Certificate::create(['user_id' => $other->id, 'course_id' => $this->course->id]);
+
+        $list = $this->getJson($this->url($this->student, 'certificates'))->assertOk();
+        $list->assertJsonCount(1, 'data.items')->assertJsonPath('data.items.0.id', (string) $mine->id)->assertJsonPath('data.items.0.student_name', 'Priya');
+        $list->assertJsonPath('data.stats.0.value', 1)->assertJsonPath('data.items.0.actions', ['preview']);
+        $this->assertArrayNotHasKey('eligibility', $list->json('data.items.0'));
+
+        $this->getJson($this->url($this->student, "certificates/{$mine->id}"))->assertOk();
+        $this->getJson($this->url($this->student, "certificates/{$theirs->id}"))->assertStatus(404);
+        $this->postJson($this->url($this->student, "certificates/{$mine->id}/approve"), [])->assertStatus(403);
+    }
     public function test_courses_approve_delete_restore(): void
     {
         \Illuminate\Support\Facades\DB::table("permission_actions")->where("slug", "a_courses_list.delete")->update(["roles" => json_encode(["super_admin", "admin"])]); // Roles & Permissions: delete is off by default

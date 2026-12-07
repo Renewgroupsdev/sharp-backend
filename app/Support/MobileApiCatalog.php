@@ -99,6 +99,7 @@ final class MobileApiCatalog
             'GET {role_id}/certificates' => ['query' => $list + ['status' => 'all', 'course' => 'all']],
             'POST {role_id}/certificates/{id}/reject' => ['body' => ['reason' => 'Attendance below the minimum']],
             'POST {role_id}/certificates/{id}/cancel' => ['body' => ['reason' => 'Issued in error']],
+            'POST {role_id}/certificates/{id}/review' => ['body' => ['decision' => 'returned', 'note' => 'Attendance proof is missing']],
             'GET {role_id}/courses' => ['query' => $list + ['status' => 'all', 'category' => 'all', 'deleted' => '0']],
             'GET {role_id}/courses/{id}/students' => ['query' => ['search' => '']],
             'GET {role_id}/assignments' => ['query' => $list + ['status' => 'all', 'course' => 'all']],

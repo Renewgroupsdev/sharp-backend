@@ -21,6 +21,9 @@ Route::get('health', fn () => response()->json(['success' => true, 'code' => 'OK
 // Issued-certificate download page (signed, expiring link made by GET /{role_id}/certificates/{id}/download).
 Route::get('certificate-file/{id}', [M\CertificateController::class, 'file'])->where('id', '[0-9]+')->middleware('signed')->name('mobile_app.certificate-file');
 
+// Certificate preview image (signed, expiring link in preview.image_url).
+Route::get('certificate-image/{id}', [M\CertificateController::class, 'previewFile'])->where('id', '[0-9]+')->middleware('signed')->name('mobile_app.certificate-image');
+
 // Uploaded files open through a signed, expiring link so the app can show them without a token.
 Route::get('files/{owner}/{name}', [M\UploadController::class, 'show'])->where('owner', '[0-9]+')->middleware('signed')->name('mobile_app.file');
 
@@ -85,10 +88,12 @@ Route::prefix('{role_id}')->middleware(['auth:sanctum', 'active', 'mobile.role',
 
     // ---- 14. Certificates -------------------------------------------------------------------------------------------------
     Route::get('certificates', [M\CertificateController::class, 'index']);
+    Route::get('certificates/mine', [M\CertificateController::class, 'mine']);
     Route::get('certificates/{id}', [M\CertificateController::class, 'show'])->where($id);
     Route::post('certificates/{id}/approve', [M\CertificateController::class, 'approve'])->where($id);
     Route::post('certificates/{id}/reject', [M\CertificateController::class, 'reject'])->where($id);
     Route::post('certificates/{id}/cancel', [M\CertificateController::class, 'cancel'])->where($id);
+    Route::post('certificates/{id}/review', [M\CertificateController::class, 'review'])->where($id);
     Route::get('certificates/{id}/download', [M\CertificateController::class, 'download'])->where($id);
     Route::delete('certificates/{id}', [M\CertificateController::class, 'destroy'])->where($id);
 
